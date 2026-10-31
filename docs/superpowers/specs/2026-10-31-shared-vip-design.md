@@ -27,10 +27,18 @@ This design introduces real reuse between the benches:
    stimulus checker.
 5. **Multiple flits in flight in the router bench**: 5 independent port drivers, as the mesh already has per router.
 
-Interview line: "one agent and one reference model across the block and the system bench; vertical reuse of the whole
-router env was designed, costed and deferred" (Section 7).
+Interview line: "one agent and one reference model across the router and the mesh bench; the mesh env runs passive so
+it can be reused unchanged inside an NI/AXI-level system bench" (Section 9). Reusing the router env inside the mesh
+was also designed, costed and deferred (Section 7).
 
-**Out of scope:** reusing the router env inside the mesh (Section 7), multi-flit packets (Section 9).
+**Why passive matters (the roadmap):** once NIs are attached, the router Eject ports become internal NI↔router wires
+and the stimulus boundary moves to the NIs' AXI side (AXI VIPs). The flit-level drivers are then irrelevant; what is
+reused is passive: the flit monitors on the NI↔router wires, the mesh scoreboard and RM8, checking the network in
+isolation inside the system. That localises a failure to the network or to an NI. SP2's passive mode is the
+prerequisite for that bench.
+
+**Out of scope:** the NI/AXI-level bench itself (Section 9), reusing the router env inside the mesh (Section 7),
+multi-flit packets (Section 9).
 
 ## 2. Decisions (brainstorm log)
 
@@ -47,6 +55,7 @@ router env was designed, costed and deferred" (Section 7).
 | Q8 | Scope | **Reduced**: shared agent + item + XY model. Vertical reuse deferred | Section 7 table |
 | — | Per-router hop ordering check (extend RM8) | **Dropped** | Only catches a FIFO reordering bug between different flows; low value |
 | — | Multi-flit packets / wormhole lock | **Future item** (Section 9) | Never exercised by either bench today |
+| — | Keep SP2's passive mode (env cfg, passive smoke) | **Yes**: an NI/AXI-level bench is on the roadmap | The mesh env is reused there passive; flit drivers are not. What blocks system use today is the driver-fed scoreboard and the missing passive mode, not the single all-router monitor |
 
 ## 3. Architecture
 
@@ -199,6 +208,11 @@ negative proves a reused router scoreboard catches a wrong turn inside the mesh;
 
 ## 9. Future items (not in SP1/SP2)
 
+- **NI/AXI-level bench (the vertical-reuse story).** FlooNoC with its NIs (chimneys) attached, stimulus through AXI
+  VIPs at the NI side. The mesh env from SP2 is instantiated as a passive sub-env: Eject port agents passive on the
+  NI↔router wires (`port_vif` set by the system top), `check_src_id` per the NI's id encoding, mesh scoreboard + RM8
+  checking the network in isolation, plus an end-to-end AXI scoreboard owned by the system bench. Needs its own
+  brainstorm (AXI VIP choice, chimney config, how flit-level and AXI-level checks relate).
 - **Multi-flit packets and wormhole atomicity.** Every flit today is a single-flit packet (`hdr.last = 1`, A2), so the
   wormhole lock (output held to one input until `last`, other inputs see `ready = 0`) is never exercised. Needs
   multi-flit stimulus plus a check that a packet's flits leave an output back to back.
