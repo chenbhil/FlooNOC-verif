@@ -22,6 +22,7 @@ class floonoc_trace_test extends floonoc_smoke_test;
     floonoc_smoke_seq seq;
     seq = floonoc_smoke_seq::type_id::create("seq");
     seq.num_random = 0;
+    seq.num_concurrent = 0;
     if (exp_matched < 0) exp_matched = $size(floonoc_smoke_seq::DirectedFlits);
     seq.start(env.vsqr);
   endtask

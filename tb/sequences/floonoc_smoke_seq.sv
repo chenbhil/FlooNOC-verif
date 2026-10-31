@@ -1,10 +1,13 @@
 // -----------------------------------------------------------------------------
 // Smoke virtual sequence (runs on env.vsqr): 10 deterministic directed flits
 // (every input port and every output direction at least once), then
-// num_random constrained-random legal flits. Each flit is sent on its own
-// input port's sequencer and the sequence waits for its handshake, so this
-// phase is SERIAL: one flit in flight at a time (Task 5 adds a concurrent
-// phase). Any N-test injection index must land in the directed phase.
+// num_random constrained-random legal flits, then num_concurrent rounds of
+// 2..NumPorts flits started on different ports in the same cycle. Each flit is
+// sent on its own input port's sequencer. The directed and random phases are
+// SERIAL (one flit in flight); the concurrent phase has several in flight.
+// N-test injection indices must land in the directed phase.
+// n_sent counts every flit handed to a driver; the test derives its expected
+// match count from it.
 // -----------------------------------------------------------------------------
 class floonoc_smoke_seq extends uvm_sequence;
 
@@ -12,6 +15,13 @@ class floonoc_smoke_seq extends uvm_sequence;
   `uvm_declare_p_sequencer(floonoc_router_vsequencer)
 
   int unsigned num_random = 15;
+
+  // Concurrent phase: rounds of 2..NumPorts flits started on different ports
+  // in the same cycle. Multiple flits in flight; arbitration and contention.
+  int unsigned num_concurrent = 8;
+
+  // Flits actually handed to a driver (counted in send()).
+  int unsigned n_sent = 0;
 
   // src_port, dst_x, dst_y — each row justified in docs/verification_plan.md.
   // Directions: North=0 East=1 South=2 West=3 Eject=4; router at (1,1).
@@ -56,6 +66,7 @@ class floonoc_smoke_seq extends uvm_sequence;
       `uvm_fatal("SEQ", $sformatf("port %0d(%s) is passive in this env; it cannot inject",
                                   it.src_port, dir_name(it.src_port)))
     end
+    n_sent++;
     s = floonoc_port_send_seq::type_id::create($sformatf("send_%s", it.get_name()));
     s.items.push_back(it);
     s.start(p_sequencer.sqr[it.src_port], this);
@@ -88,6 +99,23 @@ class floonoc_smoke_seq extends uvm_sequence;
       end
       send(it);
       `uvm_info("SEQ", {"random:   ", it.convert2string()}, UVM_MEDIUM)
+    end
+    repeat (num_concurrent) begin
+      floonoc_router_flit_item its[$];
+      int unsigned ports[$];
+      int unsigned k;
+      for (int unsigned p = 0; p < NumPorts; p++) if (p_sequencer.sqr[p] != null) ports.push_back(p);
+      ports.shuffle();
+      k = $urandom_range(ports.size(), 2);
+      for (int unsigned j = 0; j < k; j++) begin
+        it = floonoc_router_flit_item::type_id::create("conc_item");
+        if (it.randomize() with { src_port == ports[j]; } == 0) begin
+          `uvm_error("SEQ", "randomize() with src_port failed")
+        end
+        its.push_back(it);
+      end
+      send_parallel(its);
+      `uvm_info("SEQ", $sformatf("concurrent: %0d flits in one cycle", k), UVM_MEDIUM)
     end
   endtask
 

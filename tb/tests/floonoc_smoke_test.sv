@@ -32,10 +32,12 @@ class floonoc_smoke_test extends uvm_test;
   // PASS criteria in run_phase/report_phase are shared.
   virtual task run_stimulus();
     floonoc_smoke_seq seq;
+    bit derive = (exp_matched < 0);
     seq = floonoc_smoke_seq::type_id::create("seq");
-    // Every flit sent must match: a silently dropped flit fails the test.
-    if (exp_matched < 0) exp_matched = $size(floonoc_smoke_seq::DirectedFlits) + int'(seq.num_random);
     seq.start(env.vsqr);
+    // Every flit the sequence handed to a driver must match: a silently
+    // dropped flit fails the test. (report_phase also fails on n_matched==0.)
+    if (derive) exp_matched = int'(seq.n_sent);
   endtask
 
   virtual task run_phase(uvm_phase phase);
