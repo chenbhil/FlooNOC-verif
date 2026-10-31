@@ -20,5 +20,6 @@ package floonoc_uvm_pkg;
   `include "floonoc_env.sv"
   `include "floonoc_smoke_test.sv"
   `include "floonoc_negative_tests.sv"
+  `include "floonoc_trace_test.sv"
 
 endpackage : floonoc_uvm_pkg

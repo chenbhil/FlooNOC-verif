@@ -5,6 +5,9 @@
 #   run_verilator.sh lint                  - lint-only pass on DUT + lint_wrapper
 #   run_verilator.sh build [fst|vcd]       - compile the UVM bench (default fst)
 #   run_verilator.sh run [+plusargs]       - execute smoke test (expects PASS)
+#   run_verilator.sh run-test <test> [+plusargs]
+#                                          - run any positive router test
+#                                            (expects PASS)
 #   run_verilator.sh run-neg <test> <re>   - run negative test (expects a
 #                                            controlled FAIL matching <re>)
 #   run_verilator.sh waves                 - FST run with bounded retry (KI-1)
@@ -260,6 +263,24 @@ case "${1:-}" in
       exit 1
     fi
     echo "[verilator] run PASS (log: $RUN_LOG, coverage: logs/coverage.dat)"
+    ;;
+
+  run-test)
+    TESTNAME="${2:?usage: run-test <testname> [+plusargs]}"
+    shift 2
+    RUN_LOG="logs/run_$TESTNAME.log"
+    export COV_FILE="logs/coverage_$TESTNAME.dat"
+    if do_sim fst "$TESTNAME" "$RUN_LOG" "$@"; then :; else
+      echo "[verilator] run-test FAILED (simulator exit $?, log: $RUN_LOG)" >&2
+      exit 1
+    fi
+    if ! grep -q '^UVM_ERROR :    0$' "$RUN_LOG" || \
+       ! grep -q '^UVM_FATAL :    0$' "$RUN_LOG" || \
+       ! grep -q 'TEST PASSED' "$RUN_LOG"; then
+      echo "[verilator] run-test FAILED: $TESTNAME has UVM errors or no PASS banner (log: $RUN_LOG)" >&2
+      exit 1
+    fi
+    echo "[verilator] run-test PASS: $TESTNAME (log: $RUN_LOG)"
     ;;
 
   run-neg)

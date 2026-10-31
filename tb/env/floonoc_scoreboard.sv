@@ -33,6 +33,15 @@ class floonoc_scoreboard extends uvm_scoreboard;
   int corrupt_payload_idx = -1;  // corrupt the Nth accepted flit's expected payload
   int corrupt_route_idx   = -1;  // model the Nth accepted flit at the wrong output
 
+  // Trace gate (floonoc_trace_test only): one [TRACE] line per matched flit,
+  // in a format that does not depend on the item class, so the trace before
+  // and after a refactor can be diffed exactly (scripts/trace_gate.sh).
+  // A refactored bench must keep the MEANING of each field: in = the input
+  // port the flit entered on, out = the output port it left on, and t = the
+  // time of the output handshake as the monitor reports it (same clock edge,
+  // same time unit), or the diff will flag a testbench timing change.
+  bit trace_en = 1'b0;
+
   function new(string name, uvm_component parent);
     super.new(name, parent);
     in_imp  = new("in_imp", this);
@@ -43,6 +52,7 @@ class floonoc_scoreboard extends uvm_scoreboard;
     super.build_phase(phase);
     void'(uvm_config_db#(int)::get(this, "", "corrupt_payload_idx", corrupt_payload_idx));
     void'(uvm_config_db#(int)::get(this, "", "corrupt_route_idx", corrupt_route_idx));
+    void'(uvm_config_db#(bit)::get(this, "", "trace_en", trace_en));
   endfunction
 
   // Input handshake accepted by the DUT -> predict destination port
@@ -112,6 +122,10 @@ class floonoc_scoreboard extends uvm_scoreboard;
       return;
     end
 
+    if (trace_en) begin
+      `uvm_info("TRACE", $sformatf("t=%0t in=%0d out=%0d dst=(%0d,%0d) payload=0x%016h",
+                $time, t.src_port, t.out_port, t.dst_x, t.dst_y, t.payload), UVM_LOW)
+    end
     n_matched++;
   endfunction
 

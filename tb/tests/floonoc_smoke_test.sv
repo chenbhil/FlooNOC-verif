@@ -24,21 +24,26 @@ class floonoc_smoke_test extends uvm_test;
     env = floonoc_env::type_id::create("env", this);
   endfunction
 
-  virtual task run_phase(uvm_phase phase);
+  // The stimulus. Derived tests override only this; watchdogs, drain and the
+  // PASS criteria in run_phase/report_phase are shared.
+  virtual task run_stimulus();
     floonoc_smoke_seq seq;
+    seq = floonoc_smoke_seq::type_id::create("seq");
+    seq.start(env.agent.sqr);
+  endtask
+
+  virtual task run_phase(uvm_phase phase);
     bit seq_done = 1'b0;
     int unsigned waited = 0;
 
     phase.raise_objection(this, "smoke sequence running");
-
-    seq = floonoc_smoke_seq::type_id::create("seq");
 
     // Run the sequence under a forward-progress watchdog: if stimulus can
     // no longer be accepted (e.g. permanent backpressure), fail with a
     // diagnostic dump instead of hanging until the global watchdog.
     fork
       begin
-        seq.start(env.agent.sqr);
+        run_stimulus();
         seq_done = 1'b1;
       end
     join_none
