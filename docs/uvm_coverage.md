@@ -13,45 +13,50 @@ not verified against the standard text.
 
 | Construct | Exercised in | Role in this bench | UVM area |
 |---|---|---|---|
-| `uvm_test` | `tb/tests/floonoc_smoke_test.sv:6`; negative tests `tb/tests/floonoc_negative_tests.sv` | top-level test; builds env, runs sequence under objection, reports | Component classes |
-| `uvm_env` | `tb/env/floonoc_env.sv:4` | container for agent, scoreboard, coverage | Component classes |
-| `uvm_agent` | `tb/agents/floonoc_agent.sv:7` | groups sequencer + driver + monitor | Component classes |
-| `uvm_driver #(T)` | `tb/agents/floonoc_driver.sv:14` | pulls items, drives flits onto the vif | Component classes |
-| `uvm_monitor` | `tb/agents/floonoc_monitor.sv:6` | samples handshakes, publishes observed flits | Component classes |
-| `uvm_scoreboard` | `tb/env/floonoc_scoreboard.sv:15` | routing / integrity / loss / ordering checks | Component classes |
-| `uvm_subscriber #(T)` | `tb/coverage/floonoc_cov.sv:12` | covergroup sampling off the delivered-flit stream | Component classes |
-| `uvm_sequencer #(T)` | `tb/agents/floonoc_agent.sv:5` (typedef) | arbitrates sequence items to the driver | Sequences |
-| `` `uvm_component_utils `` | every component (e.g. `floonoc_env.sv:6`, `floonoc_driver.sv:16`) | factory registration of components | Factory / macros |
-| `` `uvm_object_utils `` | `floonoc_flit_item.sv:24`, `floonoc_smoke_seq.sv:8` | factory registration of objects | Factory / macros |
-| `run_test()` | `tb/top/tb_top.sv:101` | factory-driven test entry from the HDL top | Factory / phasing |
+| `uvm_test` | `tb/tests/floonoc_smoke_test.sv`; negative tests `tb/tests/floonoc_negative_tests.sv`; ladder tests `tb/tests/floonoc_router_ladder_tests.sv`, `floonoc_unit_tests.sv` | top-level test; builds env, runs sequence under objection, reports | Component classes |
+| `uvm_env` | `tb/env/floonoc_router_env.sv` | container for 5 port agents, scoreboard, coverage, virtual sequencer | Component classes |
+| `uvm_agent` | `tb/vip/floonoc_port_agent.sv` | one port: monitor always; sequencer + driver + stimulus checker when active | Component classes |
+| per-port agent with `is_active` | `floonoc_port_agent` x5 (router) | any port can be passive; the router env config selects it | rung 6 passive Eject |
+| `uvm_driver #(T)` | `tb/vip/floonoc_port_driver.sv` | pulls items, drives flits onto one port's vif | Component classes |
+| `uvm_monitor` | `tb/vip/floonoc_port_monitor.sv` | samples one port's handshakes, publishes observed flits | Component classes |
+| `uvm_scoreboard` | `tb/env/floonoc_scoreboard.sv` | routing / integrity / loss / ordering checks | Component classes |
+| `uvm_subscriber #(T)` | `tb/coverage/floonoc_cov.sv` | covergroup sampling off the delivered-flit stream | Component classes |
+| `uvm_sequencer #(T)` | `floonoc_port_agent` (typedef); `tb/sequences/floonoc_router_vsequencer.sv` (virtual) | arbitrates sequence items to the driver; holds the 5 port sequencers | Sequences |
+| `` `uvm_component_utils `` | every component | factory registration of components | Factory / macros |
+| `` `uvm_object_utils `` | `floonoc_flit_item.sv`, `floonoc_router_flit_item.sv`, `floonoc_smoke_seq.sv` | factory registration of objects | Factory / macros |
+| `run_test()` | `tb/top/tb_top.sv` | factory-driven test entry from the HDL top | Factory / phasing |
 
 ## Stimulus (sequences)
 
 | Construct | Exercised in | Role in this bench | UVM area |
 |---|---|---|---|
-| `uvm_sequence_item` | `tb/sequences/floonoc_flit_item.sv:12` | randomizable flit (src/dst/payload) with constraints | Sequences |
-| `uvm_sequence #(T)` | `tb/sequences/floonoc_smoke_seq.sv:6` | 10 directed + 15 constrained-random flits | Sequences |
-| `start_item` / `finish_item` | `floonoc_smoke_seq.sv:43-59` | sequence-side of the sequencer/driver handshake | Sequences |
-| `seq_item_port.get_next_item` / `item_done` | `floonoc_driver.sv:56,58` | driver-side of the same handshake | Sequences |
-| `seq_item_port.connect(seq_item_export)` | `tb/agents/floonoc_agent.sv:28` | wires driver to sequencer in `connect_phase` | Sequences / TLM |
+| `uvm_sequence_item` (class hierarchy) | `tb/vip/floonoc_flit_item.sv` (base) + `tb/sequences/floonoc_router_flit_item.sv` | wire-level flit; router subclass adds rand `src_port`, `dst_x/y`, legality constraints and `post_randomize` | Sequences |
+| class hierarchy item + `post_randomize` | `floonoc_router_flit_item` | stimulus fields -> wire fields | unit rung 3 |
+| `uvm_sequence #(T)` | `tb/vip/floonoc_port_send_seq.sv` | sends a list of items on one port sequencer | Sequences |
+| `uvm_declare_p_sequencer` virtual sequence | `tb/sequences/floonoc_smoke_seq.sv` on `floonoc_router_vsequencer` | 10 directed + 15 random + 8 concurrent rounds, each flit on its own port's sequencer | smoke, ladder |
+| `fork/join_none` + `wait fork` in a sequence | `send_parallel` in `floonoc_smoke_seq` | several flits started in the same cycle on different ports | rungs 4-5, concurrent phase |
+| `start_item` / `finish_item` | `floonoc_port_send_seq.sv` | sequence-side of the sequencer/driver handshake | Sequences |
+| `seq_item_port.get_next_item` / `item_done` | `floonoc_port_driver.sv` | driver-side of the same handshake | Sequences |
+| `seq_item_port.connect(seq_item_export)` | `floonoc_port_agent.sv` | wires driver to sequencer in `connect_phase` | Sequences / TLM |
+| `uvm_comparer` `check_type` pitfall avoided | `same_flit()` in `floonoc_flit_item.sv` | `compare()` across item classes always fails, so identity is `same_flit()` | unit rung 2 |
 
 ## Analysis / TLM
 
 | Construct | Exercised in | Role in this bench | UVM area |
 |---|---|---|---|
-| `uvm_analysis_port #(T)` | `tb/agents/floonoc_monitor.sv` (`in_ap`, `out_ap`); `tb/agents/floonoc_driver.sv` (`sent_ap`) | monitor broadcasts accepted + delivered flits; driver publishes a clone of each item's intent once accepted | TLM analysis |
-| `` `uvm_analysis_imp_decl(_in/_out) `` | `tb/env/floonoc_scoreboard.sv:12-13` | two distinct analysis exports into one scoreboard | TLM analysis |
-| analysis `connect` (driver → sb, monitor → sb, monitor → cov) | `tb/env/floonoc_env.sv` (connect_phase) | expectations from the driver's `sent_ap`, observations from the monitor's `out_ap` | TLM analysis |
-| `clone()` / hand-written `do_copy` / `do_compare` | `tb/sequences/floonoc_flit_item.sv` | field macros avoided (Verilator width warnings); without `do_copy`, `clone()` would copy nothing | Objects |
+| `uvm_analysis_port #(T)` | `tb/vip/floonoc_port_monitor.sv` (`in_ap`, `out_ap`); `tb/vip/floonoc_port_driver.sv` (`sent_ap`) | monitor broadcasts accepted + delivered flits; driver publishes a clone of each item's intent once accepted (consumed by the stimulus checker) | TLM analysis |
+| `` `uvm_analysis_imp_decl(_in/_out) `` | `tb/env/floonoc_scoreboard.sv:16-17` | two distinct analysis exports into one scoreboard | TLM analysis |
+| analysis `connect` (monitors → sb, monitor → cov, driver + monitor → stim checker) | `tb/env/floonoc_router_env.sv`, `floonoc_port_agent.sv` (connect_phase) | scoreboard expectations from each monitor's `in_ap`, observations from `out_ap`; intent vs wire in the stimulus checker | TLM analysis |
+| `clone()` / hand-written `do_copy` / `do_compare` | `tb/vip/floonoc_flit_item.sv` | field macros avoided (Verilator width warnings); without `do_copy`, `clone()` would copy nothing | Objects |
 
 ## Configuration & phasing
 
 | Construct | Exercised in | Role in this bench | UVM area |
 |---|---|---|---|
-| `uvm_config_db#(virtual if)::set/get` | set `tb/top/tb_top.sv:100`; get `floonoc_driver.sv:30`, `floonoc_monitor.sv:27` | publishes the virtual interface to the components | Config / resource DB |
-| `uvm_config_db#(int)::set/get` (knobs) | `floonoc_driver.sv:35` (`ready_pct`), `floonoc_scoreboard.sv:44-45`, negative tests `floonoc_negative_tests.sv:20,38,58` | backpressure % + fault-injection indices for negative tests | Config / resource DB |
+| `uvm_config_db#(virtual if)::set/get` | set `tb/top/tb_top.sv` (generate loop, one `port_vif` per port); get `floonoc_port_driver.sv`, `floonoc_port_monitor.sv` | publishes the virtual interface to the components | Config / resource DB |
+| `uvm_config_db#(int)::set/get` (knobs) | `floonoc_port_driver.sv` (`ready_pct`, `corrupt_encode_idx`), `floonoc_port_monitor.sv` (`exp_src_id`, `check_src_id`), `floonoc_scoreboard.sv`, negative tests `floonoc_negative_tests.sv` | backpressure % + fault-injection indices for negative tests | Config / resource DB |
 | standard phases (`build`/`connect`/`run`/`check`/`report`) | all components | canonical UVM phase flow | Phasing |
-| `raise_objection` / `drop_objection` | `tb/tests/floonoc_smoke_test.sv:32,72` | keeps `run_phase` alive while the sequence + drain complete | Phasing / objections |
+| `raise_objection` / `drop_objection` | `tb/tests/floonoc_smoke_test.sv` | keeps `run_phase` alive while the sequence + drain complete | Phasing / objections |
 
 ## Reporting
 

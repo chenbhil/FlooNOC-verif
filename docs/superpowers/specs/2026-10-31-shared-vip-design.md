@@ -81,9 +81,9 @@ dst)` (mesh pkg) are the same logic today. They become one `xy_out_port(cur_x, c
 ### Classes
 
 ```
-floonoc_flit_item                 wire fields only: port, src x/y, dst x/y, payload, accept_time, obs_time,
- |                                backpressured, is_output_obs, hdr_malformed(+why); as_flit / from_flit;
- |                                do_copy / do_compare (identity = src x/y, dst x/y, payload)
+floonoc_flit_item                 wire fields only: raw src_id/dst_id (xy_id_t), payload, in_port/out_port, accept_time,
+ |                                obs_time, backpressured, is_output_obs; as_flit / from_flit; prepare() hook;
+ |                                do_copy / do_compare (identity = same_flit(): src_id, dst_id, payload)
  +- floonoc_router_flit_item      router stimulus: rand src_port, per-direction legality table at (my_x, my_y)
  +- floonoc_mesh_flit_item        mesh stimulus: rand src_router / dst_router; base coords rand_mode(0);
                                   post_randomize fills coords; router indices are FUNCTIONS of coords on any item
@@ -167,6 +167,7 @@ in the same cycle; passive Eject port; full smoke; hotspot ring+fill; NM1–NM6.
 | Mesh constraints in router-index units vs base coords | Subclass randomizes `src_router/dst_router`, `rand_mode(0)` on base coords, `post_randomize` fills them; no `%`/`/` in the solver |
 | Forgotten `super` in `do_copy`/`do_compare` (G1 history: clone copied nothing) | Each class handles only its own fields and calls `super` first; unit rung 2 |
 | Sequence typed on the subclass, sequencer on the base | Sequences are typed on the base (`uvm_sequence #(floonoc_flit_item)`) and *create* subclass items |
+| `compare()` across item classes always fails (UVM `check_type`, `uvm_comparer.svh` ~475): a router-subclass intent vs a base-class monitor item | Identity is `same_flit()`; the stimulus checker and scoreboard call it, `do_compare` delegates to it |
 | Two notions of identity (router vs mesh) | Only the base defines `do_compare`; ports and router indices are not part of identity |
 | Block-only concepts leak into the base | Base = wire fields only; router legality table lives in `floonoc_router_flit_item` |
 | Hard-coded router position (`RouterX/RouterY` constants) | Position is router env config `(my_x, my_y)`; constants are only the default |
@@ -225,3 +226,13 @@ Spec approved 2026-10-31.
 - Section 7 (vertical reuse), then its bind tap.
 - The bench SVA (`floonoc_router_sva`, `floonoc_mesh_router_sva`) checks handshake protocol only, no routing, so it
   does not duplicate the XY model. Sharing one SVA module between the benches is a possible later step.
+
+## SP1 deviations
+
+SP1 (shared VIP + router bench migration) deviated from this design in places; the authoritative list is the
+"Deviations from the spec" section of `docs/superpowers/plans/2026-10-31-sp1-shared-vip-router-bench.md`. In short:
+raw `src_id`/`dst_id` on the base item, identity by `same_flit()`, data-driven monitor source check (`exp_src_id`,
+`check_src_id`), no `hdr_malformed` in the base item, router position stays the package constants, and a
+`ready_now()` driver hook for SP2. Beyond the plan: a `prepare()` hook on the base item (router item: `fill_wire`),
+a monitor header check (`MON_HDR`: every observed flit equals what `as_flit()` drives), and unit rungs 7-8
+(loopback). Known limits: `docs/known_issues.md` KI-9 to KI-11.

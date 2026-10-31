@@ -100,11 +100,12 @@ hard limit.
 
 **Status:** structural, permanent. Not a defect — a rule the build enforces.
 
-`floo_tb_types_pkg` (single-router) and `floo_tb_mesh_types_pkg` (mesh) both
-export `NumPorts`, `FlitDataW`, `InFifoDepth`, `OutFifoDepth`, `x_bits_t`,
-`y_bits_t`, `port_id_t`, `payload_t`, `flit_t`, `xy_id_t`, `hdr_t` and
-`dir_name`, with **different values** — the mesh's coordinate widths and port
-counts describe a different DUT. `config/dut_config.svh` and
+`floo_tb_common_pkg` + `floo_tb_router_pkg` (single-router) and
+`floo_tb_mesh_types_pkg` (mesh) export overlapping names (`NumPorts`,
+`FlitDataW`, `InFifoDepth`, `OutFifoDepth`, `x_bits_t`, `y_bits_t`,
+`port_id_t`, `payload_t`, `flit_t`, `xy_id_t`, `hdr_t`, `dir_name`) with
+**different values** — the mesh's coordinate widths and port counts describe a
+different DUT. `config/dut_config.svh` and
 `config/dut_config_mesh.svh` are likewise parallel headers.
 
 Two independent guards keep them apart:
@@ -188,3 +189,49 @@ The mesh bench has **not** been run on xezim. When it first is, do not read
 confirmed to work — the failure mode is a check that passes without checking.
 The driver's `vif.data_in[r] <= item.as_flit()` is likewise bug 20's exact
 shape (a packed-array-element NBA through a virtual interface).
+
+## KI-9 — Passive ports: scoreboards trust the wire
+
+**Status:** structural limit of a monitor-fed scoreboard; no defect. The
+single-router env (`floonoc_router_env_cfg`) can run any port passive (no
+sequencer, driver or stimulus checker; the monitor stays). On a passive port:
+
+1. **A shared decoder bug self-certifies.** The monitor's `from_flit()` and the
+   scoreboard's model share the flit layout, so a layout bug that corrupts the
+   header the same way on both sides is not seen.
+2. **A real NI's encode bug passes the block scoreboard.** The scoreboard
+   learns the expectation from the wire, so a wrong header from the stand-in
+   or NI decodes into the same wrong expectation and the DUT routes it
+   "correctly" (N4's shape). The system testbench's end-to-end check owns it.
+3. **A handshake missed on both input and output is silent.** Nothing holds an
+   independent count of what was sent.
+
+On an **active** port all three are caught by `floonoc_stim_checker` (driver
+intent vs observed flit, in order). Unit rungs 7-8 and N4 prove that; ladder
+rung 6 runs a passive Eject port with a wire-level stub in `tb_top`.
+
+## KI-10 — The router item's intent->wire encode is not checked at run time
+
+`floonoc_router_flit_item::fill_wire()` turns the stimulus fields (`src_port`,
+`dst_x`, `dst_y`) into the wire fields. The driver calls `prepare()` (which
+runs `fill_wire`) before publishing `sent_ap`, so the stimulus checker's
+intent is taken **after** the encode: a wrong `fill_wire` is in both the
+intent and the wire and is not reported. It is guarded only by unit rungs 2-3
+(`prepare()` and `post_randomize` against hand-computed values) and by the
+scoreboard's route check on the observed flits for routes the directed phase
+covers. N4's `corrupt_encode_idx` injects the fault between intent and wire,
+which is the part the run-time checker does cover.
+
+## KI-11 — Verilator 5.052 `--timing`: two NBAs to one variable across a loop back-edge commit in source order
+
+**Status:** tool bug, **not yet reported upstream** (minimal repros were made
+but are not in the repo). In a **module-scope** process whose loop body
+contains a timing control, two nonblocking assignments to the same variable
+from different source sites, executed in one time step across the loop
+back-edge, commit in source order rather than execution order. `valid <= 0;`
+followed (after the back-edge) by `valid <= 1;` can therefore leave `valid`
+low. Class and virtual-interface NBAs (the VIP driver) are unaffected.
+
+Workaround in the bench: `tb_top`'s `+eject_stub` keeps `valid_in` high across
+the two back-to-back flits and only changes the data, then drops it once after
+the loop. Do not "simplify" that back to a per-flit deassert/reassert.

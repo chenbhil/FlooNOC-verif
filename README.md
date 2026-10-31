@@ -14,14 +14,16 @@ see `docs/compatibility.md` for the full report.
 
 `tb_top.sv` generates clock/reset, instantiates one `floo_router`
 (5 ports, XY routing at (1,1), 1 virtual channel, generic 64-bit flit —
-types built with FlooNoC's own `floo_noc/typedef.svh` macros) behind a
-purpose-built `floonoc_router_if`, and publishes the virtual interface
-through `uvm_config_db` before `run_test()`. A single active agent
-drives flit items (10 directed + 15 constrained-random, all constrained
-to routes that are legal under the router's `NoLoopback`/`XYRouteOpt`
-defaults) into the input ports and randomly backpressures the outputs;
-the monitor publishes every accepted/delivered handshake through
-analysis ports to a scoreboard (routing per the documented XY rule,
+types built with FlooNoC's own `floo_noc/typedef.svh` macros) behind five
+`floonoc_port_if`s (one per port), and publishes each virtual interface
+through `uvm_config_db` before `run_test()`. Five `floonoc_port_agent`s
+(shared VIP, `tb/vip/`) drive flit items (10 directed + 15
+constrained-random, then rounds of 2-5 flits in flight at once, all
+constrained to routes that are legal under the router's
+`NoLoopback`/`XYRouteOpt` defaults) into the input ports and randomly
+backpressure the outputs; a stimulus checker in each active agent compares
+the sequence's intent with what reached the wire; each monitor publishes
+every accepted/delivered handshake through analysis ports to a scoreboard (routing per the documented XY rule,
 payload integrity, no loss/duplication, per input→output ordering) and
 a covergroup subscriber (src/out/backpressure + src×out cross).
 Interface-level SVA mirrors the DUT's own valid-stability contracts.
@@ -53,6 +55,8 @@ make build         # compile the UVM smoke test (~40 s)
 make run           # execute; nonzero exit on any UVM error
 make run-negative  # 4 fault-injection self-tests that MUST fail with the
                    #   expected diagnostic (proves checkers aren't vacuous)
+make ladder-unit   # 8 unit rungs of the shared VIP (no DUT), stop at first failure
+make ladder-router # 7 router rungs (+ run-negative), stop at first failure
 make waves         # FST tracing -> waves/tb_top.fst (auto-retry, KI-1)
 make waves-vcd     # deterministic VCD fallback -> waves/tb_top.vcd
 make cov           # coverage report split into FUNCTIONAL / ASSERTION / CODE
@@ -63,8 +67,8 @@ make clean         # remove build outputs (keeps logs/)
 Expected `make run` tail:
 
 ```
-UVM_INFO ... [SB] accepted=25 delivered=25 matched=25 mismatched=0 pending=0
-UVM_INFO ... [RESULT] *** TEST PASSED *** (25 flits accepted, 25 delivered, 25 matched, 0 mismatches)
+UVM_INFO ... [SB] accepted=52 delivered=52 matched=52 mismatched=0 pending=0
+UVM_INFO ... [RESULT] *** TEST PASSED *** (52 flits accepted, 52 delivered, 52 matched, 0 mismatches)
 UVM_ERROR :    0
 [verilator] run PASS (log: logs/run.log, coverage: logs/coverage.dat)
 ```

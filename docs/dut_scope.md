@@ -64,7 +64,7 @@ reduction unit is not even elaborated with collectives disabled.
 
 Relevant packages/structs: `floo_pkg` (enums, cfg structs),
 `hw/include/floo_noc/typedef.svh` (flit/header/ID struct macros — the TB
-uses these same macros in `tb/pkg/floo_tb_types_pkg.sv`).
+uses these same macros in `tb/pkg/floo_tb_common_pkg.sv`).
 
 ## Legal traffic (drives the stimulus constraints)
 
@@ -77,7 +77,7 @@ deadlock the flit and fire the DUT's own assertions
   resolved for traffic arriving on Y ports).
 - `NoLoopback`: no input may route back to its own port index.
 
-Hence the constraints in `floonoc_flit_item::c_legal_route` (router at (1,1)):
+Hence the constraints in `floonoc_router_flit_item::c_legal_route` (router at (1,1)):
 from North: `dst = (1, y<=1)`; from East: `dst.x <= 1`; from South:
 `dst = (1, y>=1)`; from West: `dst.x >= 1`; from Eject: `dst != (1,1)`.
 

@@ -22,6 +22,11 @@
 > | RM8 calls `exp_out_port_at` | RM8 calls `xy_out_port` from `floo_tb_common_pkg` |
 > | Task 3 builds the stimulus checker | already exists after SP1; SP2 only wires it and adds NM6 |
 > | Gates diff against a scratchpad baseline log | baselines live in `logs/baseline/` (scratchpad is wiped between sessions) |
+> | `floonoc_mesh_flit_item` fields src_router/dst_router + coords | subclass of `floonoc_flit_item`; wire fields are `src_id`/`dst_id`; router indices are functions of them |
+> | `ready_ctrl` hold/override inside the mesh driver | subclass `floonoc_port_driver`, override `ready_now()` |
+> | `hdr_malformed` on the base item | mesh-side out-of-mesh check (mesh monitor subclass or mesh scoreboard) |
+> | monitor `src_id` check by router index | config `exp_src_id` = router coordinates, `port_id` 0 |
+> | monitor `MON_HDR` check (every observed flit equals what `as_flit()` drives) has no knob | add a `check_hdr` knob if a real NI endpoint drives header bits `as_flit()` does not |
 > | No ladder | add the mesh ladder (spec Section 5) and its runner |
 > | Task 6 runs xezim and fixes the bench around xezim deltas | Verilator only. xezim is a separate bug-hunt session after SP1+SP2 (spec Section 4, xezim policy) |
 >

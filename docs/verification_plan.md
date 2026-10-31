@@ -11,13 +11,14 @@ This plan is organized around DUT requirements. For the orthogonal
 
 | Req ID | Requirement statement | Source / citation | DUT scope | Test / sequence | Scoreboard check | Assertion | Coverage item | Status |
 |---|---|---|---|---|---|---|---|---|
-| R1 | Basic connectivity/routing: a flit accepted on any input is delivered at exactly the output selected by the XY rule (X first, then Y, then eject) | `hw/floo_route_select.sv:99-155` (gen_xy_routing + port map comment); `hw/floo_pkg.sv:48-56` (direction enum) | floo_router | `floonoc_smoke_test` / `floonoc_smoke_seq` (10 directed covering all 5 outputs + 15 random) | `write_out`: observed port == `exp_out_port(dst)` (R1 block) | — (checked by scoreboard, not SVA) | `cp_out`, `x_src_out` | **passing** |
+| R1 | Basic connectivity/routing: a flit accepted on any input is delivered at exactly the output selected by the XY rule (X first, then Y, then eject) | `hw/floo_route_select.sv:99-155` (gen_xy_routing + port map comment); `hw/floo_pkg.sv:48-56` (direction enum) | floo_router | `floonoc_smoke_test` / `floonoc_smoke_seq` (10 directed covering all 5 outputs + 15 random, then 8 concurrent rounds of 2..5 flits; 52 flits at the default seed) | `write_out`: observed port == `exp_out_port(dst)` (R1 block) | — (checked by scoreboard, not SVA) | `cp_out`, `x_src_out` | **passing** |
 | R2 | Payload preservation: payload and header arrive unmodified | `FLOO_TYPEDEF_GENERIC_FLIT_T` (payload opaque); `floo_route_select.sv:190-191` (`channel_o = channel_i` for XY) | floo_router | same | `write_out`: payload + dst compare vs expectation (R2 block) | — | `cp_src` (all sources exercised) | **passing** |
-| R3 | Handshake/backpressure: valid held until ready; transfer only on valid&&ready; no output transfer without valid | `floo_router.sv:494-512` (StableValidIn/Out asserts); docs/assumptions.md A1 | floo_router ports | same (driver holds valid; ~20% random output stall) | accepted/delivered counts derived only from valid&&ready samples | `A_IN_VALID_STABLE`, `A_OUT_VALID_STABLE` + covers `C_IN/OUT_HANDSHAKE`, `C_OUT_BACKPRESSURE` | `cp_backpressure` | **passing** |
+| R3 | Handshake/backpressure: valid held until ready; transfer only on valid&&ready; no output transfer without valid | `floo_router.sv:494-512` (StableValidIn/Out asserts); docs/assumptions.md A1 | floo_router ports | same (driver holds valid; ~20% random output stall); ladder rungs 4-5 (several inputs handshake in the same cycle) | accepted/delivered counts derived only from valid&&ready samples | `A_IN_VALID_STABLE`, `A_OUT_VALID_STABLE` + covers `C_IN/OUT_HANDSHAKE`, `C_OUT_BACKPRESSURE` | `cp_backpressure` | **passing** |
 | R4 | Reset behavior: outputs quiescent while reset asserted | docs/assumptions.md A3 (inference from fifo_v3/`FF` reset) | floo_router | reset phase of every run | — | `A_OUT_QUIET_IN_RESET` | — | **passing** |
 | R5 | No loss / no duplication: every accepted flit delivered exactly once; no unexpected output flits | wormhole router structure (FIFOs + crossbar, no drop/replay path); end-to-end check | floo_router | same + drain phase + 200ns idle tail | `check_phase`: pending==0, accepted==delivered; `write_out`: error on empty expectation queue | — | — | **passing** |
 | R6 | Ordering: per (input,output) pair, delivery order == acceptance order | docs/assumptions.md A4 (per-pair FIFO structure; deliberately NOT cross-input) | floo_router | same (random phase produces repeated pairs) | per-pair FIFO expectation queues; `pop_front` compare | — | — | **passing** |
 | R7 | Illegal/unsupported destination behavior | not externally specified upstream | — | — | — | — | — | **blocked** (out of scope by requirement; docs/assumptions.md A6) |
+| R8 | Stimulus: every accepted flit on an active port equals the sequence's intent (src_id, dst_id, payload), in order | shared VIP design (spec Section 3); closes the encode hole shown by N4 | floo_router ports (TB side) | same + unit rungs 7-8 (loopback) | `floonoc_stim_checker` per active port: per-port in-order queue compare of `sent_ap` vs `in_ap` (warns "compared nothing" on an idle active port) | — | — | **passing** |
 
 ## Negative self-tests (checker effectiveness)
 
@@ -32,26 +33,61 @@ vacuous.
 |---|---|---|---|---|---|
 | N1 | Expected payload of accepted flit #3 corrupted in the scoreboard model | `corrupt_payload_idx` (config_db, `env.sb`) | R2 integrity compare | `integrity/order mismatch` | **passing** (caught) |
 | N2 | Accepted flit #5 modeled at the wrong output port | `corrupt_route_idx` (config_db, `env.sb`) | R1/R5/R6 (unexpected flit, stuck expectation) | `unexpected flit` / `integrity/order mismatch` / `never delivered` | **passing** (caught) |
-| N3 | Permanent output backpressure (`ready_pct = 0` on all outputs) | config_db, `env.agent.drv` | forward-progress watchdogs (sequence + drain budgets) | `forward progress stopped` | **passing** (caught) |
-| N4 | Driven flit #0 (directed row 0, Eject→(2,1)=East) encoded on the wire with `dst_x`/`dst_y` **swapped** → (1,2)=North, while the driver's `sent_ap` publishes the true intent. A stand-in for an `as_flit()` encode bug | `corrupt_encode_idx` (config_db, `env.agent.drv`) | R1/R5 against driver-intent expectations | `unexpected flit` / `never delivered` | **passing** (caught) |
+| N3 | Permanent output backpressure (`ready_pct = 0` on all outputs) | config_db, `env.port_*.drv` | forward-progress watchdogs (sequence + drain budgets) | `forward progress stopped` | **passing** (caught) |
+| N4 | Eject port's first flit (directed row 0, Eject→(2,1)=East) encoded with `dst_x`/`dst_y` swapped → (1,2)=North, while the driver's `sent_ap` publishes the intent | `corrupt_encode_idx` (config_db, `env.port_eject.drv`) | stimulus checker in the Eject port agent (intent vs wire); the monitor-fed scoreboard reports `mismatched=0` | `stimulus mismatch at port 4` (and `matched=N mismatched=0 pending=0`) | **passing** (caught) |
 
-**N4 proves a hole that existed.** Until 2026-09, the single-router
-scoreboard took its expectations from the input monitor's `from_flit()`
-decode of the wire, so an encode bug was self-certifying: the wrong header
-decoded into the same wrong expectation and the DUT routed it "correctly".
-Measured by mutation on Verilator 5.052: with `sb.in_imp` temporarily fed from
-`mon.in_ap` again, N4 **passes** (`accepted=25 delivered=25 matched=25
-mismatched=0`, 0 `UVM_ERROR`). With the driver feed, N4 fails as intended:
-`unexpected flit at output 0(North) (nothing pending from input 4)` plus
-`1 accepted flit(s) never delivered` (`matched=22 mismatched=3 pending=1`;
-the two extra mismatches are the Eject→East FIFO shifting by one). The
-scoreboard is now fed by the driver's `sent_ap` (the original item, cloned
-after the input handshake), exactly like the mesh bench. The input monitor
-additionally checks on every input handshake that `hdr.src_id` decodes to
-the physical input port.
+**N4 proves a hole that existed, and where it is closed now.** Until 2026-09,
+the single-router scoreboard took its expectations from the input monitor's
+`from_flit()` decode of the wire, so an encode bug was self-certifying: the
+wrong header decoded into the same wrong expectation and the DUT routed it
+"correctly". Measured by mutation on Verilator 5.052: with the scoreboard fed
+from the input monitor, N4 **passed** (`accepted=25 delivered=25 matched=25
+mismatched=0`, 0 `UVM_ERROR`). Since the shared-VIP migration the scoreboard is
+monitor-fed again (so it also works on a passive port), and the check lives in
+`floonoc_stim_checker` inside each active port agent: it compares the driver's
+`sent_ap` intent against the monitor's observed flit, in order. Under N4 the
+scoreboard drains and matches (`mismatched=0 pending=0`); only the Eject
+stimulus checker reports. `make run-negative` therefore requires both the
+`stimulus mismatch at port 4` line and `matched=[0-9]+ mismatched=0 pending=0`,
+so N4 keeps meaning "the stimulus checker catches it, the scoreboard does not".
+The input monitor also checks every observed flit's header control bits against
+what `as_flit()` drives (`MON_HDR`) and `hdr.src_id` against the port's
+`exp_src_id`.
 
 Negative runs write coverage to a scratch file (`logs/coverage_neg.dat`)
 so they never pollute the primary `logs/coverage.dat` evidence.
+
+## Test ladders
+
+Each ladder runs its rungs in order and stops at the first failure; that rung
+names the shape that broke (`scripts/run_ladder.sh`). Every router rung sets its
+exact `exp_matched`, so a run that silently sends fewer flits fails.
+
+`make ladder-unit` (`tb_top_unit`, no DUT; `[ladder] unit: all 8 rungs PASS`):
+
+| Rung | Test | What it proves |
+|---|---|---|
+| 1 | `floonoc_unit_item_wire_test` | `as_flit` / `from_flit` round trip, `same_flit`, wire-field encode |
+| 2 | `floonoc_unit_item_copy_test` | `copy`/`clone`, `compare()` pitfall (type check), `prepare()` |
+| 3 | `floonoc_unit_router_item_rand_test` | router item randomisation and per-direction legality |
+| 4 | `floonoc_unit_stim_checker_test` | stimulus checker: in order, observed-first, mismatch, leftover |
+| 5 | `floonoc_unit_xy_model_test` | `xy_out_port` against the XY rule |
+| 6 | `floonoc_unit_port_vif_test` | per-port vifs set from a generate loop at time 0 are found in build_phase and stay independent |
+| 7 | `floonoc_unit_loopback_test` | DUT-less loopback responder: 24 items, backpressure, in/out handshake counts |
+| 8 | `floonoc_unit_loopback_corrupt_test` | `corrupt_encode_idx` is caught by the stimulus checker |
+
+`make ladder-router` (`tb_top`, single `floo_router`; then `run-negative`;
+`[ladder] router: all 7 rungs PASS`):
+
+| Rung | Test | What it proves |
+|---|---|---|
+| 1 | `floonoc_rung1_one_flit_test` | one flit, Eject → East |
+| 2 | `floonoc_rung2_every_output_test` | every output port is reachable |
+| 3 | `floonoc_rung3_every_input_test` | every input port routes |
+| 4 | `floonoc_rung4_parallel_test` | two inputs handshake in the same cycle (asserted) |
+| 5 | `floonoc_rung5_contention_test` | three same-cycle input handshakes, three distinct Eject delivery cycles (asserted) |
+| 6 | `floonoc_rung6_passive_port_test` (`+eject_stub`) | Eject agent passive, driven by a wire-level stub in `tb_top` |
+| 7 | `floonoc_smoke_test` | full smoke incl. the concurrent phase |
 
 ## Coverage implemented
 
@@ -59,9 +95,11 @@ so they never pollute the primary `logs/coverage.dat` evidence.
 output analysis port): `cp_src` (5 named bins), `cp_out` (5 named bins),
 `cp_backpressure` (stalled/free), cross `x_src_out`. `make cov` reports
 coverage split by kind so the numbers cannot be conflated: functional
-(covergroup) 62.2% = 23/37 bins over 25 flits; assertion (SVA cover)
-100% = 3/3; DUT code (line, scoped by `config/coverage_scope.vlt`)
-47.8% = 43/90. Closure is a non-goal at this milestone; the artifact
+(covergroup) `flit_cg` 73.0% over 52 flits at the default seed (see
+`logs/baseline/router_smoke_concurrent.log`; was 62.2% = 23/37 over 25 flits
+before the concurrent phase; assertion and DUT line coverage were not
+re-measured after the migration: 3/3 and 47.8% = 43/90 at that time). DUT code
+(line) is scoped by `config/coverage_scope.vlt`. Closure is a non-goal at this milestone; the artifact
 proves end-to-end covergroup operation.
 
 ## Mesh bench (tb_top_mesh)

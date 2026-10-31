@@ -55,14 +55,32 @@ Run: `Vtb_top +UVM_TESTNAME=floonoc_smoke_test +UVM_NO_RELNOTES
 |---|---|---|
 | Lint (DUT + wrapper) | **PASS** — zero *unwaived* warnings; 8 waivers, each documented with observed message, reason, and revisit condition | `logs/lint.log`, `docs/waiver_register.md` |
 | Compile (UVM smoke test, FST + VCD flavors) | **PASS** (~40 s wall each) | `logs/build_fst.log`, `logs/build_vcd.log` |
-| Simulation | **PASS** — 25 flits accepted, 25 delivered, 25 matched, 0 mismatches, `UVM_ERROR: 0`, `*** TEST PASSED ***` | `logs/run.log` |
-| Coverage — functional (covergroup) | **62.2%** (23/37 bins, 25 real samples) — this is pure covergroup data, reported separately from code/assertion coverage | `make cov` § FUNCTIONAL, `logs/coverage_summary.log` |
+| Simulation | **PASS** — 52 flits accepted, 52 delivered, 52 matched, 0 mismatches, `UVM_ERROR: 0`, `*** TEST PASSED ***` (10 directed + 15 random + 8 concurrent rounds; the total is seed-dependent: seeds 1/2/3 gave 52/56/55) | `logs/baseline/router_smoke_concurrent.log` |
+| Coverage — functional (covergroup) | `flit_cg` **73.0%** over 52 samples (default seed). The 62.2% (23/37 bins, 25 samples) and the assertion / code figures in the next two rows were measured before the shared-VIP migration and the concurrent phase and were **not re-measured** — this is pure covergroup data, reported separately from code/assertion coverage | `make cov` § FUNCTIONAL, `logs/coverage_summary.log` |
 | Coverage — assertion (SVA cover) | **100%** (3/3 cover points: in-handshake ×25, out-handshake ×25, backpressure ×6) | `make cov` § ASSERTION |
 | Coverage — code (DUT line) | **47.8%** (43/90 points, DUT closure only — UVM/TB excluded via `config/coverage_scope.vlt`) | `make cov` § CODE, `logs/coverage_report/` |
-| Negative self-tests (N1–N4) | **PASS**: payload corruption, wrong-route expectation, held backpressure and an x/y-swapped driver encode (N4) each produced the required controlled failure with the expected diagnostic, so the checkers are proven non-vacuous. N4 was also shown to **pass** (0 `UVM_ERROR`) when the scoreboard is fed from the input monitor instead of the driver, which confirms the hole it guards was real | `make run-negative`, `logs/run_floonoc_neg_*.log` |
+| Negative self-tests (N1–N4) | **PASS**: payload corruption, wrong-route expectation, held backpressure and an x/y-swapped Eject encode (N4) each produced the required controlled failure with the expected diagnostic, so the checkers are proven non-vacuous. N4 is caught by the Eject agent's stimulus checker (`stimulus mismatch at port 4`) while the monitor-fed scoreboard reports `mismatched=0`; it was also shown to **pass** (0 `UVM_ERROR`) when the scoreboard was fed from the input monitor with no stimulus checker, which confirms the hole it guards was real | `make run-negative`, `logs/run_floonoc_neg_*.log` |
 | FST waves | **PASS via automated retry (KI-1)** — measured 10/10 green, worst case attempt 2/5; ~23% raw writer-crash rate absorbed by retry (residual ≈ 0.1%) | `waves/tb_top.fst`, `docs/known_issues.md` |
 | VCD waves (stable fallback) | **PASS deterministically** — separate `--trace-vcd` build, no retry needed | `make waves-vcd`, `waves/tb_top.vcd` |
 | Reproducibility | **PASS** — `Bender.lock` tracked at repo root; `make setup` fails on any drift vs. the pinned checkout (drift path tested) | `Bender.lock`, `scripts/setup_deps.sh` |
+
+### Shared-VIP migration (SP1, Verilator 5.052, 2026-10-31)
+
+The single-router bench was rebuilt on the shared VIP (`floo_tb_common_pkg`,
+`floonoc_vip_pkg`; five `floonoc_port_agent`s in `floonoc_router_env`). The
+mesh bench was not touched (SP2).
+
+| Stage | Result | Evidence |
+|---|---|---|
+| Behavior-neutral restructure | **PASS** — the 10-line transaction trace (`floonoc_trace_test`, directed flits, every output always ready) is identical before and after every step (`scripts/trace_gate.sh`) | `logs/baseline/router_trace.txt` |
+| Unit ladder | **PASS** — `[ladder] unit: all 8 rungs PASS` (tb_top_unit, no DUT) | `make ladder-unit` |
+| Router ladder | **PASS** — `[ladder] router: all 7 rungs PASS` (rungs 1-6 + `floonoc_smoke_test`), then N1-N4 | `make ladder-router` |
+| Smoke with concurrency | **PASS** — 52/52/52, `mismatched=0 pending=0`, `flit_cg` 73.0%; rung 4 asserts two inputs handshake in the same cycle, rung 5 three same-cycle input handshakes and three distinct Eject delivery cycles (both proven by mutation to fail when the sequence is serialised) | `logs/baseline/router_smoke_concurrent.log` |
+| Negative self-tests | **PASS** — N1-N4 caught (N4 by the stimulus checker) | `make run-negative` |
+| Mesh bench untouched | **PASS** — `mesh run PASS`, 5/5 negatives caught, `[SB]/[LAT]/[COV]` lines identical to `logs/baseline/mesh_smoke.log` | `make run-mesh`, `make run-negative-mesh` |
+
+Two Verilator 5.052 / bench limits found on the way are in
+[known_issues.md](known_issues.md) (KI-10, KI-11).
 
 ## Results — mesh bench (`tb_top_mesh`, 2x2)
 
@@ -81,7 +99,7 @@ session as the single-router results above, Verilator 5.052.
 | Coverage — code (DUT line) | **47.8%** (43/90 points, DUT closure only) | `make cov-mesh` § CODE, `logs/coverage_report_mesh/` |
 | Per-hop XY path check (RM8) | **PASS**: 40 link hops checked, 40 predicted by Σ `exp_hops()`, 0 path violations. Also verified with `+define+ASSERTS_OFF` (DUT's `XYDirectionNotAllowed` compiled out: 0 refs in generated C++): still 40 hops checked, and NM4 still caught | `logs/run_mesh.log` (`hops checked=` line) |
 | Negative self-tests (NM1–NM5) | **PASS**: payload corruption, wrong-router expectation, held backpressure a perturbed XY-model hop direction (NM4, `path violation`), and a hotspot source started one cycle late (NM5, `simultaneity violated: source R1 ...`) each produced the required controlled failure with the expected diagnostic | `make run-negative-mesh`, `logs/run_floonoc_mesh_neg_*.log` |
-| Single-router bench unaffected by the mesh work | **PASS**: the mesh bench adds no dependency on single-router sources. (The single-router bench was since changed deliberately by the G1 checker fix: driver-fed expectations and N4. It still passes 25/25 with functional coverage unchanged at 62.2%) | `make lint && make build && make run && make run-negative` |
+| Single-router bench unaffected by the mesh work | **PASS**: the mesh bench adds no dependency on single-router sources. (The single-router bench was since changed deliberately: the G1 checker fix, then the shared-VIP migration; see the SP1 section above for its current numbers) | `make lint && make build && make run && make run-negative` |
 
 ### Mesh size as a build parameter (smoke, Verilator 5.052, 2026-09-30)
 
@@ -206,14 +224,14 @@ Two checks were additionally proven live by mutation rather than by argument:
 
 | Feature | Status | Where |
 |---|---|---|
-| `uvm_config_db` | proven | vif set in `tb_top`, get in driver/monitor |
-| Virtual interfaces | proven | `virtual floonoc_router_if` throughout agent |
+| `uvm_config_db` | proven | `port_vif` set per port in `tb_top`, get in port driver/monitor |
+| Virtual interfaces | proven | `virtual floonoc_port_if`, one per port, throughout the port agents |
 | Phasing & objections | proven | `run_phase` raise/drop, clean shutdown via `run_test()` |
-| Sequences/sequencer | proven | `floonoc_smoke_seq` on `uvm_sequencer` |
-| TLM analysis ports | proven | monitor `in_ap`/`out_ap` -> scoreboard imps + subscriber |
-| Constrained random | proven | `c_legal_route` implication constraints, 15 randomized items |
-| SVA assertions | proven | 3 asserts + 3 covers execute (`--assert`); cover counts in coverage.dat (25/25/6) |
-| Covergroups | proven (with workaround) | named bins + cross sample 25 real transactions |
+| Sequences/sequencer | proven | `floonoc_smoke_seq` (virtual sequence on `floonoc_router_vsequencer`) driving five port sequencers |
+| TLM analysis ports | proven | port monitor `in_ap`/`out_ap` -> scoreboard imps + subscriber; driver `sent_ap` + `in_ap` -> stimulus checker |
+| Constrained random | proven | `c_legal_route` implication constraints, 15 randomized items + the random rounds of the concurrent phase |
+| SVA assertions | proven | 3 asserts + 3 covers execute (`--assert`); cover counts in coverage.dat (25/25/6 before the migration; not re-measured) |
+| Covergroups | proven (with workaround) | named bins + cross sample real transactions (52 at the default seed) |
 | Factory/overrides | exercised implicitly | `type_id::create` everywhere; no override test yet |
 | UVM DPI-C helpers (regex, command line, name check) | proven | `tb/dpi/uvm_dpi_nohdl.cc`; 0 UVM warnings |
 | UVM RAL / HDL backdoor | out of scope / unavailable | `UVM_HDL_NO_DPI` |
@@ -237,7 +255,7 @@ elaborates, simulates, and passes its own embedded SVA under Verilator
 
 FlooNoC's router-level RTL **is usable as a DUT for a spec-driven UVM
 project under Verilator 5.052**. The smoke milestone passes end-to-end,
-and the checking path is proven non-vacuous by three negative self-tests
+and the checking path is proven non-vacuous by four negative self-tests
 that each force a controlled failure. The only tool-level defect found
 (KI-1) affects waveform writing, not simulation semantics; it is covered
 by a measured automated retry plus a deterministic VCD fallback.
