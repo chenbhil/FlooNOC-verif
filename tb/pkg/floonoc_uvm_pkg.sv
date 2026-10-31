@@ -8,7 +8,8 @@
 package floonoc_uvm_pkg;
 
   import uvm_pkg::*;
-  import floo_tb_types_pkg::*;
+  import floo_tb_common_pkg::*;
+  import floo_tb_router_pkg::*;
 
   `include "floonoc_flit_item.sv"
   `include "floonoc_smoke_seq.sv"

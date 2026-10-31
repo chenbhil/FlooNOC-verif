@@ -16,7 +16,7 @@
 //    switch payloads between competing inputs while valid is high.
 // -----------------------------------------------------------------------------
 module floonoc_router_sva
-  import floo_tb_types_pkg::*;
+  import floo_tb_common_pkg::*;
 (
   input logic                 clk,
   input logic                 rst_n,

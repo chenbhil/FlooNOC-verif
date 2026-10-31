@@ -5,7 +5,7 @@
 // distributed via uvm_config_db.
 // -----------------------------------------------------------------------------
 interface floonoc_router_if
-  import floo_tb_types_pkg::*;
+  import floo_tb_common_pkg::*;
 (
   input logic clk,
   input logic rst_n

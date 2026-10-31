@@ -9,7 +9,8 @@ module tb_top;
 
   import uvm_pkg::*;
   import floo_pkg::*;
-  import floo_tb_types_pkg::*;
+  import floo_tb_common_pkg::*;
+  import floo_tb_router_pkg::*;
   import floonoc_uvm_pkg::*;
 
   // ---------------------------------------------------------------------------

@@ -56,7 +56,9 @@ if ! echo "$VER_STR" | grep -q "Verilator $REQUIRED_VERILATOR "; then
 fi
 
 TB_SOURCES=(
-  tb/pkg/floo_tb_types_pkg.sv
+  config/dut_config.svh
+  tb/pkg/floo_tb_common_pkg.sv
+  tb/pkg/floo_tb_router_pkg.sv
   tb/interfaces/floonoc_router_if.sv
   tb/assertions/floonoc_router_sva.sv
   tb/pkg/floonoc_uvm_pkg.sv
@@ -237,7 +239,9 @@ case "${1:-}" in
         config/verilator_waivers.vlt \
         +incdir+config \
         -f "$BUILD/sources.f" \
-        tb/pkg/floo_tb_types_pkg.sv \
+        config/dut_config.svh \
+        tb/pkg/floo_tb_common_pkg.sv \
+        tb/pkg/floo_tb_router_pkg.sv \
         tb/top/lint_wrapper.sv \
         --top-module lint_wrapper
     echo "[verilator] lint PASS: zero unwaived warnings (waiver register:"

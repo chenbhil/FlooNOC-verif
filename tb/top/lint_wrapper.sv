@@ -7,7 +7,8 @@
 
 module lint_wrapper
   import floo_pkg::*;
-  import floo_tb_types_pkg::*;
+  import floo_tb_common_pkg::*;
+  import floo_tb_router_pkg::*;
 (
   input  logic                 clk_i,
   input  logic                 rst_ni,
