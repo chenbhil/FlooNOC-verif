@@ -102,7 +102,7 @@ coverage + virtual sequencer. Router position `(my_x, my_y)` in the env config (
 **Mesh bench** (`tb_top_mesh`): mesh env = N `floonoc_port_agent`s on the Eject ports + end-to-end mesh scoreboard +
 RM8 hop check (link monitor, calls `xy_out_port`) + hotspot monitor + virtual sequencer + `floonoc_mesh_env_cfg`
 (per-port active/passive, `check_src_id`, `has_link_mon`, `has_vsqr`). This is the existing mesh endpoint-agent plan
-(`docs/superpowers/plans/2026-10-31-mesh-endpoint-agents.md`) rebased onto the shared package.
+(`docs/superpowers/plans/2026-10-31-sp2-mesh-on-shared-agent.md, placeholder`) rebased onto the shared package.
 
 **Interface lookup**: every agent finds its port with config_db key `port_vif` set at `*.<agent path>.*`. Whoever
 owns the pins sets it (`tb_top`, `tb_top_mesh`, or later a system top / bound tap). No component builds a path into
@@ -119,7 +119,9 @@ the DUT.
    Gate: semantic; record new baseline numbers.
 6. Unit ladder + router ladder (Section 5).
 
-**SP2 — Mesh on the shared agent.** The existing mesh endpoint-agent plan, rebased: `floonoc_ep_if` →
+**SP2 — Mesh on the shared agent.** Plan status: **placeholder only, not planned, not implemented** —
+`docs/superpowers/plans/2026-10-31-sp2-mesh-on-shared-agent.md` (header lists what must change; replace it with a
+real plan after SP1 is merged). Content: the earlier mesh endpoint-agent plan, rebased: `floonoc_ep_if` →
 `floonoc_port_if`, `floonoc_mesh_ep_agent` → `floonoc_port_agent`, mesh item becomes the subclass, RM8 calls
 `xy_out_port`. Keeps: monitor-fed scoreboard, NM6, env cfg, passive smoke with the `+ep0_stub` injector. Mesh ladder.
 
