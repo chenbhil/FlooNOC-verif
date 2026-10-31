@@ -56,9 +56,9 @@ Run: `Vtb_top +UVM_TESTNAME=floonoc_smoke_test +UVM_NO_RELNOTES
 | Lint (DUT + wrapper) | **PASS** — zero *unwaived* warnings; 8 waivers, each documented with observed message, reason, and revisit condition | `logs/lint.log`, `docs/waiver_register.md` |
 | Compile (UVM smoke test, FST + VCD flavors) | **PASS** (~40 s wall each) | `logs/build_fst.log`, `logs/build_vcd.log` |
 | Simulation | **PASS** — 52 flits accepted, 52 delivered, 52 matched, 0 mismatches, `UVM_ERROR: 0`, `*** TEST PASSED ***` (10 directed + 15 random + 8 concurrent rounds; the total is seed-dependent: seeds 1/2/3 gave 52/56/55) | `logs/baseline/router_smoke_concurrent.log` |
-| Coverage — functional (covergroup) | `flit_cg` **73.0%** over 52 samples (default seed). The 62.2% (23/37 bins, 25 samples) and the assertion / code figures in the next two rows were measured before the shared-VIP migration and the concurrent phase and were **not re-measured** — this is pure covergroup data, reported separately from code/assertion coverage | `make cov` § FUNCTIONAL, `logs/coverage_summary.log` |
-| Coverage — assertion (SVA cover) | **100%** (3/3 cover points: in-handshake ×25, out-handshake ×25, backpressure ×6) | `make cov` § ASSERTION |
-| Coverage — code (DUT line) | **47.8%** (43/90 points, DUT closure only — UVM/TB excluded via `config/coverage_scope.vlt`) | `make cov` § CODE, `logs/coverage_report/` |
+| Coverage — functional (covergroup) | `flit_cg` **73.0%** (27/37 bins) over 52 samples (default seed; was 62.2% = 23/37 over 25 samples before the concurrent phase) — pure covergroup data, reported separately from code/assertion coverage | `make cov` § FUNCTIONAL, `logs/coverage_summary.log` |
+| Coverage — assertion (SVA cover) | **100%** (3/3 cover points: in-handshake ×52, out-handshake ×52, backpressure ×11) | `make cov` § ASSERTION |
+| Coverage — code (DUT line) | **48.9%** (44/90 points, DUT closure only — UVM/TB excluded via `config/coverage_scope.vlt`) | `make cov` § CODE, `logs/coverage_report/` |
 | Negative self-tests (N1–N4) | **PASS**: payload corruption, wrong-route expectation, held backpressure and an x/y-swapped Eject encode (N4) each produced the required controlled failure with the expected diagnostic, so the checkers are proven non-vacuous. N4 is caught by the Eject agent's stimulus checker (`stimulus mismatch at port 4`) while the monitor-fed scoreboard reports `mismatched=0`; it was also shown to **pass** (0 `UVM_ERROR`) when the scoreboard was fed from the input monitor with no stimulus checker, which confirms the hole it guards was real | `make run-negative`, `logs/run_floonoc_neg_*.log` |
 | FST waves | **PASS via automated retry (KI-1)** — measured 10/10 green, worst case attempt 2/5; ~23% raw writer-crash rate absorbed by retry (residual ≈ 0.1%) | `waves/tb_top.fst`, `docs/known_issues.md` |
 | VCD waves (stable fallback) | **PASS deterministically** — separate `--trace-vcd` build, no retry needed | `make waves-vcd`, `waves/tb_top.vcd` |
@@ -230,7 +230,7 @@ Two checks were additionally proven live by mutation rather than by argument:
 | Sequences/sequencer | proven | `floonoc_smoke_seq` (virtual sequence on `floonoc_router_vsequencer`) driving five port sequencers |
 | TLM analysis ports | proven | port monitor `in_ap`/`out_ap` -> scoreboard imps + subscriber; driver `sent_ap` + `in_ap` -> stimulus checker |
 | Constrained random | proven | `c_legal_route` implication constraints, 15 randomized items + the random rounds of the concurrent phase |
-| SVA assertions | proven | 3 asserts + 3 covers execute (`--assert`); cover counts in coverage.dat (25/25/6 before the migration; not re-measured) |
+| SVA assertions | proven | 3 asserts + 3 covers execute (`--assert`); cover counts in coverage.dat (52/52/11) |
 | Covergroups | proven (with workaround) | named bins + cross sample real transactions (52 at the default seed) |
 | Factory/overrides | exercised implicitly | `type_id::create` everywhere; no override test yet |
 | UVM DPI-C helpers (regex, command line, name check) | proven | `tb/dpi/uvm_dpi_nohdl.cc`; 0 UVM warnings |

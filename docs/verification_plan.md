@@ -97,8 +97,8 @@ output analysis port): `cp_src` (5 named bins), `cp_out` (5 named bins),
 coverage split by kind so the numbers cannot be conflated: functional
 (covergroup) `flit_cg` 73.0% over 52 flits at the default seed (see
 `logs/baseline/router_smoke_concurrent.log`; was 62.2% = 23/37 over 25 flits
-before the concurrent phase; assertion and DUT line coverage were not
-re-measured after the migration: 3/3 and 47.8% = 43/90 at that time). DUT code
+before the concurrent phase); assertion (SVA cover) 3/3; DUT line 48.9% =
+44/90 (was 47.8% = 43/90). DUT code
 (line) is scoped by `config/coverage_scope.vlt`. Closure is a non-goal at this milestone; the artifact
 proves end-to-end covergroup operation.
 
