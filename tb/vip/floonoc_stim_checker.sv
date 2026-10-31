@@ -72,6 +72,9 @@ class floonoc_stim_checker extends uvm_component;
 
   virtual function void check_phase(uvm_phase phase);
     super.check_phase(phase);
+    if (n_checked == 0) begin
+      `uvm_warning("STIM", "stimulus checker compared nothing (no flit was driven on this port)")
+    end
     if (n_unmatched() != 0) begin
       `uvm_error("STIM", $sformatf(
         "stimulus left unmatched: %0d intended flit(s) never seen on the wire, %0d wire flit(s) never sent by the driver",

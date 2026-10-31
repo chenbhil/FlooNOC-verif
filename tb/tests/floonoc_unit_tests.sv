@@ -4,6 +4,42 @@
 // scripts/run_ladder.sh unit runs them in order and stops at the first
 // failure, which names the shape that broke.
 // -----------------------------------------------------------------------------
+// Catches the stimulus checker's STIM errors/warnings that a rung PROVOKES on
+// purpose: counts them and demotes them to INFO so the run-unit criterion
+// (0 UVM_ERROR) still means "nothing unexpected". A rung asserts the counts.
+class floonoc_unit_stim_catcher extends uvm_report_catcher;
+  int unsigned n_mismatch;   // "stimulus mismatch ..."
+  int unsigned n_left;       // "stimulus left unmatched ..."
+  int unsigned n_idle;       // warning: checker compared nothing
+
+  function new(string name = "floonoc_unit_stim_catcher");
+    super.new(name);
+  endfunction
+
+  function bit has(string s, string sub);
+    for (int i = 0; i + sub.len() <= s.len(); i++) begin
+      if (s.substr(i, i + sub.len() - 1) == sub) return 1;
+    end
+    return 0;
+  endfunction
+
+  virtual function action_e catch();
+    if (get_id() == "STIM") begin
+      if (get_severity() == UVM_ERROR) begin
+        if (has(get_message(), "stimulus mismatch"))             n_mismatch++;
+        else if (has(get_message(), "stimulus left unmatched"))  n_left++;
+        else return THROW;
+        set_severity(UVM_INFO);
+      end else if (get_severity() == UVM_WARNING && has(get_message(), "compared nothing")) begin
+        n_idle++;
+        set_severity(UVM_INFO);
+      end
+    end
+    return THROW;
+  endfunction
+endclass : floonoc_unit_stim_catcher
+
+
 class floonoc_unit_test_base extends uvm_test;
 
   `uvm_component_utils(floonoc_unit_test_base)
@@ -115,7 +151,25 @@ class floonoc_unit_item_copy_test extends floonoc_unit_test_base;
       check(rc.src_port == 2 && rc.dst_x == 2'd1 && rc.dst_y == 2'd3, "router clone keeps its own fields");
       check(rc.same_flit(r) && rc.in_port == 2, "router clone keeps base fields");
     end
-    check(r.same_flit(rc) && !r.compare(a), "same_flit across classes; compare() of different types fails");
+    check(r.same_flit(rc), "same_flit across clone");
+    begin
+      // Equal values, different types: compare() must fail (UVM type check),
+      // which is why identity goes through same_flit().
+      floonoc_flit_item b2 = floonoc_flit_item::type_id::create("b2");
+      b2.copy(r);   // not used for the check below; plain base item with r's values
+      b2.set_name("b2");
+      check(r.same_flit(b2) && !r.compare(b2), "equal values, different types: same_flit true, compare() false");
+      check(ac.compare(a), "compare() of two equal base items is true");
+    end
+    // prepare() (the driver's hook) fills the wire fields of a directed item
+    // that never called fill_wire(), and calling it twice is harmless.
+    begin
+      floonoc_router_flit_item d = floonoc_router_flit_item::type_id::create("d");
+      d.src_port = 3; d.dst_x = 2'd2; d.dst_y = 2'd1;
+      d.prepare(); d.prepare();
+      check(d.in_port == 3 && d.src_id == port_tag(3) && d.dst_id.x == 2'd2 && d.dst_id.y == 2'd1,
+            "prepare() fills wire fields, idempotent");
+    end
   endtask
 
 endclass : floonoc_unit_item_copy_test
@@ -141,8 +195,10 @@ class floonoc_unit_router_item_rand_test extends floonoc_unit_test_base;
       check(!(r.src_port == 32'(Eject) && 32'(r.dst_x) == RouterX && 32'(r.dst_y) == RouterY),
             "Eject input never targets this router");
       check(!(r.src_port == 32'(North) && 32'(r.dst_x) != RouterX), "North input already X-resolved");
+      check(!(r.src_port == 32'(North) && 32'(r.dst_y) >  RouterY), "North input never routes back North (y)");
       check(!(r.src_port == 32'(East)  && 32'(r.dst_x) >  RouterX), "East input never routes back East");
       check(!(r.src_port == 32'(South) && 32'(r.dst_x) != RouterX), "South input already X-resolved");
+      check(!(r.src_port == 32'(South) && 32'(r.dst_y) <  RouterY), "South input never routes back South (y)");
       check(!(r.src_port == 32'(West)  && 32'(r.dst_x) <  RouterX), "West input never routes back West");
       check(r.in_port == r.src_port && r.src_id == port_tag(r.src_port), "post_randomize fills in_port and src_id");
       check(r.dst_id.x == r.dst_x && r.dst_id.y == r.dst_y && r.dst_id.port_id == '0,
@@ -163,6 +219,7 @@ class floonoc_unit_stim_checker_test extends floonoc_unit_test_base;
   `uvm_component_utils(floonoc_unit_stim_checker_test)
 
   floonoc_stim_checker chk_ok, chk_obs_first, chk_bad, chk_left;
+  floonoc_unit_stim_catcher catcher;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -174,11 +231,17 @@ class floonoc_unit_stim_checker_test extends floonoc_unit_test_base;
     chk_obs_first = floonoc_stim_checker::type_id::create("chk_obs_first", this);
     chk_bad       = floonoc_stim_checker::type_id::create("chk_bad", this);
     chk_left      = floonoc_stim_checker::type_id::create("chk_left", this);
+    catcher       = new("catcher");
+    uvm_report_cb::add(null, catcher);
   endfunction
 
-  virtual function void end_of_elaboration_phase(uvm_phase phase);
-    chk_bad.set_report_severity_id_override(UVM_ERROR, "STIM", UVM_INFO);
-    chk_left.set_report_severity_id_override(UVM_ERROR, "STIM", UVM_INFO);
+  // The checkers' own check_phase (leftover error, idle warning) runs before
+  // this test's (children first), so the counts are final here.
+  virtual function void check_phase(uvm_phase phase);
+    super.check_phase(phase);
+    check(catcher.n_mismatch == 1, "exactly one stimulus-mismatch error reported (chk_bad)");
+    check(catcher.n_left == 1, "exactly one leftover error reported by check_phase (chk_left)");
+    check(catcher.n_idle == 1, "exactly one idle-checker warning (chk_left compared nothing)");
   endfunction
 
   function floonoc_flit_item mk(int unsigned dx, int unsigned dy, longint unsigned pl);
@@ -281,3 +344,119 @@ class floonoc_unit_port_vif_test extends floonoc_unit_test_base;
   endtask
 
 endclass : floonoc_unit_port_vif_test
+
+
+
+// Rung 7 / 7b: one ACTIVE port agent on a DUT-less loopback port (tb_top_unit's
+// loop_if responder: random ready_in with multi-cycle stalls, accepted flits
+// looped back on the output side with valid held until ready_out). Exercises
+// driver, monitor, stimulus checker and send sequence together, in a UVM tree.
+`uvm_analysis_imp_decl(_lb_in)
+`uvm_analysis_imp_decl(_lb_out)
+
+class floonoc_unit_loopback_test extends floonoc_unit_test_base;
+
+  `uvm_component_utils(floonoc_unit_loopback_test)
+
+  localparam int unsigned N    = 24;
+  localparam int unsigned Port = 4;   // Eject
+
+  uvm_analysis_imp_lb_in  #(floonoc_flit_item, floonoc_unit_loopback_test) in_imp;
+  uvm_analysis_imp_lb_out #(floonoc_flit_item, floonoc_unit_loopback_test) out_imp;
+
+  floonoc_port_agent        agt;
+  floonoc_unit_stim_catcher catcher;
+  floonoc_flit_item         got_in[$];
+  floonoc_flit_item         got_out[$];
+  int unsigned              n_bp_in;
+
+  // 7b overrides: drive the Nth flit with x/y swapped on the wire.
+  int corrupt_idx = -1;
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+    in_imp  = new("in_imp", this);
+    out_imp = new("out_imp", this);
+  endfunction
+
+  function void write_lb_in(floonoc_flit_item t);
+    got_in.push_back(t);
+    if (t.backpressured) n_bp_in++;
+  endfunction
+
+  function void write_lb_out(floonoc_flit_item t);
+    got_out.push_back(t);
+  endfunction
+
+  virtual function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    uvm_config_db#(int unsigned)::set(this, "lb_agt", "port_idx", Port);
+    uvm_config_db#(uvm_active_passive_enum)::set(this, "lb_agt", "is_active", UVM_ACTIVE);
+    uvm_config_db#(xy_id_t)::set(this, "lb_agt.mon", "exp_src_id", port_tag(Port));
+    if (corrupt_idx >= 0) uvm_config_db#(int)::set(this, "lb_agt.drv", "corrupt_encode_idx", corrupt_idx);
+    agt     = floonoc_port_agent::type_id::create("lb_agt", this);
+    catcher = new("catcher");
+    uvm_report_cb::add(null, catcher);
+  endfunction
+
+  virtual function void connect_phase(uvm_phase phase);
+    super.connect_phase(phase);
+    agt.mon.in_ap.connect(in_imp);
+    agt.mon.out_ap.connect(out_imp);
+  endfunction
+
+  virtual task checks();
+    floonoc_port_send_seq    seq;
+    floonoc_router_flit_item it[$];
+    floonoc_router_flit_item r;
+    seq = floonoc_port_send_seq::type_id::create("seq");
+    repeat (N) begin
+      r = floonoc_router_flit_item::type_id::create("r");
+      // x != y so a swapped-x/y fault (7b) always changes the header
+      if (!r.randomize() with { src_port == Port; dst_x != dst_y; }) begin
+        `uvm_fatal("UNIT", "randomize failed")
+      end
+      it.push_back(r);
+      seq.items.push_back(r);
+    end
+    seq.start(agt.sqr);
+    repeat (400) begin
+      if (got_out.size() >= N) break;
+      #10;
+    end
+
+    check(agt.stim_chk.n_checked == N, $sformatf("stim_chk compared %0d flits, want %0d", agt.stim_chk.n_checked, N));
+    check(got_in.size() == N, $sformatf("monitor saw %0d input handshakes, want %0d", got_in.size(), N));
+    check(got_out.size() == N, $sformatf("monitor saw %0d output handshakes, want %0d", got_out.size(), N));
+    check(n_bp_in > 0, "monitor saw at least one backpressured input handshake");
+    if (corrupt_idx < 0) begin
+      check(agt.stim_chk.n_bad == 0, "stim_chk found no mismatch");
+      check(catcher.n_mismatch == 0, "no STIM error reported");
+      foreach (it[i]) begin
+        if (i < got_out.size()) check(got_out[i].same_flit(it[i]), $sformatf("looped-back flit %0d matches the sent one, in order", i));
+      end
+    end else begin
+      check(agt.stim_chk.n_bad == 1, $sformatf("stim_chk found exactly one mismatch (got %0d)", agt.stim_chk.n_bad));
+      check(catcher.n_mismatch == 1, "exactly one STIM mismatch error was reported (and caught)");
+      foreach (it[i]) begin
+        if (i < got_out.size()) begin
+          if (i == corrupt_idx) check(!got_out[i].same_flit(it[i]), "corrupted flit differs from intent on the wire");
+          else                  check(got_out[i].same_flit(it[i]), $sformatf("looped-back flit %0d matches the sent one, in order", i));
+        end
+      end
+    end
+  endtask
+
+endclass : floonoc_unit_loopback_test
+
+
+class floonoc_unit_loopback_corrupt_test extends floonoc_unit_loopback_test;
+
+  `uvm_component_utils(floonoc_unit_loopback_corrupt_test)
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+    corrupt_idx = 3;
+  endfunction
+
+endclass : floonoc_unit_loopback_corrupt_test

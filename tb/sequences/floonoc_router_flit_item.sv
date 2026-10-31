@@ -43,6 +43,10 @@ class floonoc_router_flit_item extends floonoc_flit_item;
     dst_id.port_id = '0;
   endfunction
 
+  virtual function void prepare();
+    fill_wire();
+  endfunction
+
   function void post_randomize();
     super.post_randomize();
     fill_wire();
@@ -61,8 +65,10 @@ class floonoc_router_flit_item extends floonoc_flit_item;
 
   virtual function string convert2string();
     int unsigned eo = 32'(exp_out_port(dst_id));
-    return $sformatf("src=%0d(%s) dst=(%0d,%0d) exp_out=%0d(%s) payload=0x%016h",
-                     src_port, dir_name(src_port), dst_x, dst_y, eo, dir_name(eo), payload);
+    return $sformatf("src=%0d(%s) dst=(%0d,%0d) exp_out=%0d(%s) payload=0x%016h wire: in=%0d src_id=(%0d,%0d,%0d) dst_id=(%0d,%0d,%0d)",
+                     src_port, dir_name(src_port), dst_x, dst_y, eo, dir_name(eo), payload,
+                     in_port, src_id.x, src_id.y, src_id.port_id,
+                     dst_id.x, dst_id.y, dst_id.port_id);
   endfunction
 
 endclass : floonoc_router_flit_item

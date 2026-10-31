@@ -46,6 +46,18 @@ class floonoc_port_monitor extends uvm_monitor;
     end
   endfunction
 
+  // same_flit() only covers src_id/dst_id/payload. Everything else on the
+  // wire (rob_req, rob_idx, collective_mask, last, atop, axi_ch,
+  // collective_op, any reserved bits) must be exactly what as_flit() drives
+  // (last = 1, the rest 0). 4-state compare so an X/Z bit is caught too.
+  protected function void check_flit_fields(flit_t f, floonoc_flit_item item, string side);
+    if (f !== item.as_flit()) begin
+      `uvm_error("MON_HDR", $sformatf(
+        "%s flit at port %0d(%s) has header/payload bits other than what as_flit() drives: wire=0x%h expected=0x%h",
+        side, port_idx, dir_name(port_idx), f, item.as_flit()))
+    end
+  endfunction
+
   virtual task run_phase(uvm_phase phase);
     floonoc_flit_item item;
     flit_t            f;
@@ -55,7 +67,7 @@ class floonoc_port_monitor extends uvm_monitor;
       if (vif.valid_in === 1'b1 && vif.ready_in !== 1'b1) in_bp = 1'b1;
       if (vif.valid_in === 1'b1 && vif.ready_in === 1'b1) begin
         f = vif.data_in;
-        if (check_src_id && f.hdr.src_id != exp_src_id) begin
+        if (check_src_id && f.hdr.src_id !== exp_src_id) begin
           `uvm_error("MON", $sformatf(
             "input flit at port %0d(%s) carries hdr.src_id (%0d,%0d,%0d), expected (%0d,%0d,%0d)",
             port_idx, dir_name(port_idx), f.hdr.src_id.x, f.hdr.src_id.y, f.hdr.src_id.port_id,
@@ -64,6 +76,7 @@ class floonoc_port_monitor extends uvm_monitor;
         item = floonoc_flit_item::type_id::create($sformatf("mon_in_p%0d", port_idx));
         item.from_flit(f, port_idx, /*is_output*/ 1'b0, in_bp);
         item.accept_time = $realtime;
+        check_flit_fields(f, item, "input");
         in_bp = 1'b0;
         `uvm_info("MON", {"in : ", item.convert2string()}, UVM_HIGH)
         in_ap.write(item);
@@ -73,6 +86,7 @@ class floonoc_port_monitor extends uvm_monitor;
         item = floonoc_flit_item::type_id::create($sformatf("mon_out_p%0d", port_idx));
         item.from_flit(vif.data_out, port_idx, /*is_output*/ 1'b1, out_bp);
         item.obs_time = $realtime;
+        check_flit_fields(vif.data_out, item, "output");
         out_bp = 1'b0;
         `uvm_info("MON", {"out: ", item.convert2string()}, UVM_HIGH)
         out_ap.write(item);

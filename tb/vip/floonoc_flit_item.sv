@@ -40,6 +40,13 @@ class floonoc_flit_item extends uvm_sequence_item;
     super.new(name);
   endfunction
 
+  // Hook called by the driver right before it encodes the item. Bench
+  // subclasses override it to derive the wire fields (src_id, dst_id, in_port)
+  // from their own stimulus fields, so a directed item that forgot to do so
+  // cannot reach the wire half-filled. Must be idempotent.
+  virtual function void prepare();
+  endfunction
+
   function bit same_flit(floonoc_flit_item rhs);
     return rhs != null && src_id == rhs.src_id && dst_id == rhs.dst_id && payload == rhs.payload;
   endfunction

@@ -77,6 +77,7 @@ class floonoc_port_driver extends uvm_driver #(floonoc_flit_item);
   task drive_flit(floonoc_flit_item item);
     floonoc_flit_item sent_item;
     flit_t            f;
+    item.prepare();   // wire fields in sync with the bench's stimulus fields
     if (item.in_port != port_idx) begin
       `uvm_fatal("DRV", $sformatf(
         "driver for port %0d was handed an item for port %0d (sequence started on the wrong sequencer): %s",

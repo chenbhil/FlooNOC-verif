@@ -12,7 +12,7 @@
 #                                            controlled FAIL matching <re>)
 #   run_verilator.sh waves                 - FST run with bounded retry (KI-1)
 #   run_verilator.sh waves-vcd             - VCD run (stable fallback, no retry)
-#   run_verilator.sh build-unit / run-unit <test> - unit ladder (tb_top_unit, no DUT)
+#   run_verilator.sh build-unit / run-unit <test> [+plusargs] - unit ladder (tb_top_unit, no DUT)
 #   run_verilator.sh lint-mesh             - lint-only pass on the mesh DUT
 #   run_verilator.sh lint-mesh-uvm         - lint-only pass on the mesh UVM
 #                                            classes (no UVM top yet; compile-
@@ -374,12 +374,13 @@ case "${1:-}" in
     ;;
 
   run-unit)
-    TESTNAME="${2:?usage: run-unit <testname>}"
+    TESTNAME="${2:?usage: run-unit <testname> [+plusargs]}"
+    shift 2
     RUN_LOG="logs/run_unit_$TESTNAME.log"
     [ -x "$UNIT_OBJ/Vtb_top_unit" ] || { echo "[verilator] ERROR: run 'build-unit' first" >&2; exit 1; }
     set +e
     log_and_run "$RUN_LOG" "$UNIT_OBJ/Vtb_top_unit" "+UVM_TESTNAME=$TESTNAME" +UVM_NO_RELNOTES \
-      "+verilator+coverage+file+logs/coverage_unit.dat"
+      "+verilator+coverage+file+logs/coverage_unit.dat" "$@"
     rc=$?
     set -e
     if [ $rc -ne 0 ] || ! grep -q '^UVM_ERROR :    0$' "$RUN_LOG" || \
