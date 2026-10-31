@@ -60,9 +60,10 @@ TB_SOURCES=(
   config/dut_config.svh
   tb/pkg/floo_tb_common_pkg.sv
   tb/pkg/floo_tb_router_pkg.sv
-  tb/interfaces/floonoc_router_if.sv
+  tb/interfaces/floonoc_port_if.sv
   tb/assertions/floonoc_router_sva.sv
-  tb/pkg/floonoc_uvm_pkg.sv
+  tb/vip/floonoc_vip_pkg.sv
+  tb/pkg/floonoc_router_tb_pkg.sv
   tb/top/tb_top.sv
 )
 

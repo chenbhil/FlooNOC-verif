@@ -79,7 +79,7 @@ run-negative:
 	./scripts/run_verilator.sh run-neg floonoc_neg_payload_test 'integrity/order mismatch'
 	./scripts/run_verilator.sh run-neg floonoc_neg_route_test   'unexpected flit|integrity/order mismatch|never delivered'
 	./scripts/run_verilator.sh run-neg floonoc_neg_stall_test   'forward progress stopped'
-	./scripts/run_verilator.sh run-neg floonoc_neg_encode_test  'unexpected flit|never delivered'
+	./scripts/run_verilator.sh run-neg floonoc_neg_encode_test  'stimulus mismatch at port 4'
 	@echo "[run-negative] all 4 fault injections were caught — checkers are effective"
 
 # --- Mesh bench (2x2 mesh of floo_router, independent top-level) ---------------

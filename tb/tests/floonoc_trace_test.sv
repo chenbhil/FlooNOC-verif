@@ -15,14 +15,14 @@ class floonoc_trace_test extends floonoc_smoke_test;
   virtual function void build_phase(uvm_phase phase);
     super.build_phase(phase);
     uvm_config_db#(bit)::set(this, "env.sb", "trace_en", 1'b1);
-    uvm_config_db#(int)::set(this, "env.agent.drv", "ready_pct", 100);
+    uvm_config_db#(int)::set(this, "env.port_*.drv", "ready_pct", 100);
   endfunction
 
   virtual task run_stimulus();
     floonoc_smoke_seq seq;
     seq = floonoc_smoke_seq::type_id::create("seq");
     seq.num_random = 0;
-    seq.start(env.agent.sqr);
+    seq.start(env.vsqr);
   endtask
 
 endclass : floonoc_trace_test

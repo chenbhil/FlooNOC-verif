@@ -1,11 +1,15 @@
 // -----------------------------------------------------------------------------
-// Smoke sequence: 10 deterministic directed flits (every input port and
-// every output direction at least once), followed by NumRandom
-// constrained-random legal flits.
+// Smoke virtual sequence (runs on env.vsqr): 10 deterministic directed flits
+// (every input port and every output direction at least once), then
+// num_random constrained-random legal flits. Each flit is sent on its own
+// input port's sequencer and the sequence waits for its handshake, so this
+// phase is SERIAL: one flit in flight at a time (Task 5 adds a concurrent
+// phase). Any N-test injection index must land in the directed phase.
 // -----------------------------------------------------------------------------
-class floonoc_smoke_seq extends uvm_sequence #(floonoc_flit_item);
+class floonoc_smoke_seq extends uvm_sequence;
 
   `uvm_object_utils(floonoc_smoke_seq)
+  `uvm_declare_p_sequencer(floonoc_router_vsequencer)
 
   int unsigned num_random = 15;
 
@@ -34,30 +38,56 @@ class floonoc_smoke_seq extends uvm_sequence #(floonoc_flit_item);
     super.new(name);
   endfunction
 
-  virtual task body();
-    floonoc_flit_item item;
+  function floonoc_router_flit_item directed(int unsigned src, bit [1:0] x, bit [1:0] y,
+                                             longint unsigned pl, string name);
+    floonoc_router_flit_item it = floonoc_router_flit_item::type_id::create(name);
+    it.src_port = src;
+    it.dst_x    = x;
+    it.dst_y    = y;
+    it.payload  = payload_t'(pl);
+    it.fill_wire();
+    return it;
+  endfunction
 
-    // Phase 1: deterministic directed traffic
-    foreach (DirectedFlits[i]) begin
-      item = floonoc_flit_item::type_id::create($sformatf("directed_%0d", i));
-      start_item(item);
-      item.src_port = DirectedFlits[i].src;
-      item.dst_x    = DirectedFlits[i].x;
-      item.dst_y    = DirectedFlits[i].y;
-      item.payload  = payload_t'(64'hFACE_0000_0000_0000 + 64'(i));
-      finish_item(item);
-      `uvm_info("SEQ", {"directed: ", item.convert2string()}, UVM_MEDIUM)
+  // Send one flit on its input port's sequencer; returns after the handshake.
+  task send(floonoc_router_flit_item it);
+    floonoc_port_send_seq s;
+    if (p_sequencer.sqr[it.src_port] == null) begin
+      `uvm_fatal("SEQ", $sformatf("port %0d(%s) is passive in this env; it cannot inject",
+                                  it.src_port, dir_name(it.src_port)))
     end
+    s = floonoc_port_send_seq::type_id::create($sformatf("send_%s", it.get_name()));
+    s.items.push_back(it);
+    s.start(p_sequencer.sqr[it.src_port], this);
+  endtask
 
-    // Phase 2: constrained-random legal traffic
+  // Start several flits on DIFFERENT ports in the same clock cycle.
+  task send_parallel(floonoc_router_flit_item its[$]);
+    @(posedge p_sequencer.vif.clk);
+    foreach (its[i]) begin
+      fork
+        automatic int k = i;
+        send(its[k]);
+      join_none
+    end
+    wait fork;
+  endtask
+
+  virtual task body();
+    floonoc_router_flit_item it;
+    foreach (DirectedFlits[i]) begin
+      it = directed(DirectedFlits[i].src, DirectedFlits[i].x, DirectedFlits[i].y,
+                    64'hFACE_0000_0000_0000 + 64'(i), $sformatf("directed_%0d", i));
+      send(it);
+      `uvm_info("SEQ", {"directed: ", it.convert2string()}, UVM_MEDIUM)
+    end
     repeat (num_random) begin
-      item = floonoc_flit_item::type_id::create("rand_item");
-      start_item(item);
-      if (item.randomize() == 0) begin
+      it = floonoc_router_flit_item::type_id::create("rand_item");
+      if (it.randomize() == 0) begin
         `uvm_error("SEQ", "randomize() failed")
       end
-      finish_item(item);
-      `uvm_info("SEQ", {"random:   ", item.convert2string()}, UVM_MEDIUM)
+      send(it);
+      `uvm_info("SEQ", {"random:   ", it.convert2string()}, UVM_MEDIUM)
     end
   endtask
 

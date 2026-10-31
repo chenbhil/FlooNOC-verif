@@ -55,7 +55,7 @@ class floonoc_neg_stall_test extends floonoc_smoke_test;
 
   virtual function void build_phase(uvm_phase phase);
     super.build_phase(phase);
-    uvm_config_db#(int)::set(this, "env.agent.drv", "ready_pct", 0);
+    uvm_config_db#(int)::set(this, "env.port_*.drv", "ready_pct", 0);
     seq_cycle_budget   = 300;
     drain_cycle_budget = 100;
   endfunction
@@ -63,13 +63,13 @@ class floonoc_neg_stall_test extends floonoc_smoke_test;
 endclass : floonoc_neg_stall_test
 
 
-// N4: drive one flit with its destination x/y SWAPPED on the wire, while the
-// driver's sent_ap still publishes the true intent -> the scoreboard (keyed
-// on driver intent, not on the wire decode) must see the flit at the wrong
-// output. Flit #0 is directed row 0, Eject->(2,1)=East; swapped it becomes
-// (1,2)=North, still legal from Eject, so the DUT delivers it rather than
-// stalling. If the scoreboard were fed from mon.in_ap instead, the wrong
-// header would decode into a matching wrong expectation and this would PASS.
+// N4: drive the Eject port's first flit (directed row 0, Eject->(2,1)=East)
+// with its destination x/y SWAPPED on the wire, while the driver's sent_ap
+// publishes the true intent. The swapped flit (1,2)=North is still legal,
+// so the DUT delivers it — and the monitor-fed scoreboard, which keys on
+// the wire, MATCHES it. Only the Eject agent's stimulus checker (intent vs
+// wire) can catch this; the run must show "stimulus mismatch at port 4"
+// and a scoreboard with mismatched=0.
 class floonoc_neg_encode_test extends floonoc_smoke_test;
 
   `uvm_component_utils(floonoc_neg_encode_test)
@@ -80,7 +80,7 @@ class floonoc_neg_encode_test extends floonoc_smoke_test;
 
   virtual function void build_phase(uvm_phase phase);
     super.build_phase(phase);
-    uvm_config_db#(int)::set(this, "env.agent.drv", "corrupt_encode_idx", 0);
+    uvm_config_db#(int)::set(this, "env.port_eject.drv", "corrupt_encode_idx", 0);
     // The true expectation can never drain; keep the budget short.
     drain_cycle_budget = 300;
   endfunction

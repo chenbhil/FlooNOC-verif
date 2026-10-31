@@ -8,6 +8,10 @@
 //  R6 ordering     — flits of the same (input port -> output port) pair are
 //                    delivered in acceptance order (per-pair FIFO expectation;
 //                    see docs/assumptions.md A4 — no cross-pair order assumed)
+//
+// Fed from the port MONITORS: write_in gets every input handshake (keyed on
+// the physical input port, item.in_port), write_out every output handshake
+// (source port recovered from hdr.src_id via tag_port()).
 // -----------------------------------------------------------------------------
 `uvm_analysis_imp_decl(_in)
 `uvm_analysis_imp_decl(_out)
@@ -59,15 +63,16 @@ class floonoc_scoreboard extends uvm_scoreboard;
   //
   // `t` is cloned before anything is stored or mutated: uvm_analysis_port
   // hands the SAME handle to every subscriber, so if a second subscriber is
-  // ever attached to the driver's sent_ap, whether it sees the true or the
-  // N1-corrupted payload would otherwise depend on connection order.
+  // ever attached to the monitor's in_ap (the same handle also reaches the
+  // stimulus checker), whether it sees the true or the N1-corrupted payload
+  // would otherwise depend on connection order.
   virtual function void write_in(floonoc_flit_item orig);
     floonoc_flit_item t;
     int unsigned eo;
     if (!$cast(t, orig.clone())) begin
       `uvm_fatal("SB", "floonoc_scoreboard::write_in: $cast of clone() failed")
     end
-    eo = t.exp_out();
+    eo = 32'(exp_out_port(t.dst_id));
     if (int'(n_accepted) == corrupt_payload_idx) begin
       t.payload = t.payload ^ payload_t'(1);
       `uvm_info("SB_NEG", $sformatf("injected payload corruption on accepted flit #%0d", n_accepted), UVM_LOW)
@@ -77,45 +82,44 @@ class floonoc_scoreboard extends uvm_scoreboard;
       `uvm_info("SB_NEG", $sformatf("injected wrong-output expectation on accepted flit #%0d", n_accepted), UVM_LOW)
     end
     n_accepted++;
-    expected[t.src_port][eo].push_back(t);
+    expected[t.in_port][eo].push_back(t);
   endfunction
 
   // Output handshake delivered by the DUT -> match oldest expectation
   virtual function void write_out(floonoc_flit_item t);
     floonoc_flit_item exp;
+    int unsigned src = tag_port(t.src_id);
+    int unsigned eo  = 32'(exp_out_port(t.dst_id));
     n_delivered++;
 
     // R5: unexpected source or spurious flit
-    if (t.src_port >= NumPorts) begin
+    if (src >= NumPorts) begin
       n_mismatched++;
-      `uvm_error("SB", $sformatf("output flit with unknown src encoding: %s",
-                                 t.convert2string()))
+      `uvm_error("SB", $sformatf("output flit with unknown src encoding: %s", t.convert2string()))
       return;
     end
-    if (expected[t.src_port][t.out_port].size() == 0) begin
+    if (expected[src][t.out_port].size() == 0) begin
       n_mismatched++;
       `uvm_error("SB", $sformatf(
         "unexpected flit at output %0d(%s) (nothing pending from input %0d): %s",
-        t.out_port, dir_name(t.out_port), t.src_port, t.convert2string()))
+        t.out_port, dir_name(t.out_port), src, t.convert2string()))
       return;
     end
 
     // R6: per-pair ordering — the oldest pending flit must be this one
-    exp = expected[t.src_port][t.out_port].pop_front();
+    exp = expected[src][t.out_port].pop_front();
 
-    // R1: routing — by construction exp landed in this queue via exp_out();
-    // double-check against the observed flit's own destination header.
-    if (t.exp_out() != t.out_port) begin
+    // R1: routing — double-check against the observed flit's own header
+    if (eo != t.out_port) begin
       n_mismatched++;
       `uvm_error("SB", $sformatf(
         "routing violation: flit for (%0d,%0d) seen at port %0d(%s), expected %0d(%s)",
-        t.dst_x, t.dst_y, t.out_port, dir_name(t.out_port),
-        t.exp_out(), dir_name(t.exp_out())))
+        t.dst_id.x, t.dst_id.y, t.out_port, dir_name(t.out_port), eo, dir_name(eo)))
       return;
     end
 
     // R2: payload + header integrity
-    if (t.payload !== exp.payload || t.dst_x !== exp.dst_x || t.dst_y !== exp.dst_y) begin
+    if (!t.same_flit(exp)) begin
       n_mismatched++;
       `uvm_error("SB", $sformatf("integrity/order mismatch:\n  expected: %s\n  observed: %s",
                                  exp.convert2string(), t.convert2string()))
@@ -124,7 +128,7 @@ class floonoc_scoreboard extends uvm_scoreboard;
 
     if (trace_en) begin
       `uvm_info("TRACE", $sformatf("t=%0t in=%0d out=%0d dst=(%0d,%0d) payload=0x%016h",
-                $time, t.src_port, t.out_port, t.dst_x, t.dst_y, t.payload), UVM_LOW)
+                $time, src, t.out_port, t.dst_id.x, t.dst_id.y, t.payload), UVM_LOW)
     end
     n_matched++;
   endfunction

@@ -12,7 +12,7 @@ package floonoc_vip_pkg;
   import floo_pkg::*;
   import floo_tb_common_pkg::*;
 
-  `include "tb/vip/floonoc_flit_item.sv"  // path-qualified: tb/sequences/floonoc_flit_item.sv (old bench) shadows it on the incdir list until Task 3
+  `include "floonoc_flit_item.sv"
   `include "floonoc_stim_checker.sv"
   `include "floonoc_port_driver.sv"
   `include "floonoc_port_monitor.sv"

@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
-// Functional coverage on real delivered traffic (subscribes to the monitor's
-// output analysis port). Scope-appropriate items only:
+// Functional coverage on real delivered traffic (subscribes to every port
+// monitor's out_ap). Scope-appropriate items only:
 //   input port, output port, backpressure, input x output.
 // Goal at this milestone: prove covergroup sampling/bins/cross work
 // end-to-end under Verilator 5.052 — not coverage closure.
@@ -44,7 +44,7 @@ class floonoc_cov extends uvm_subscriber #(floonoc_flit_item);
   endfunction
 
   virtual function void write(floonoc_flit_item t);
-    flit_cg.sample(t.src_port, t.out_port, t.backpressured);
+    flit_cg.sample(tag_port(t.src_id), t.out_port, t.backpressured);
     n_sampled++;
   endfunction
 

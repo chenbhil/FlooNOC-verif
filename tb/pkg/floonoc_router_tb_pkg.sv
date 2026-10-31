@@ -1,26 +1,26 @@
 // -----------------------------------------------------------------------------
-// UVM package for the FlooNoC router smoke bench. Compilation-order-safe:
-// everything is included here in dependency order.
+// UVM package for the FlooNoC single-router bench, built on the shared VIP
+// (floonoc_vip_pkg). Compilation-order-safe: included in dependency order.
 // -----------------------------------------------------------------------------
 `include "uvm_macros.svh"
-`include "dut_config.svh"
 
-package floonoc_uvm_pkg;
+package floonoc_router_tb_pkg;
 
   import uvm_pkg::*;
+  import floo_pkg::*;
   import floo_tb_common_pkg::*;
   import floo_tb_router_pkg::*;
+  import floonoc_vip_pkg::*;
 
-  `include "floonoc_flit_item.sv"
+  `include "floonoc_router_flit_item.sv"
+  `include "floonoc_router_vsequencer.sv"
   `include "floonoc_smoke_seq.sv"
-  `include "floonoc_driver.sv"
-  `include "floonoc_monitor.sv"
-  `include "floonoc_agent.sv"
   `include "floonoc_scoreboard.sv"
   `include "floonoc_cov.sv"
-  `include "floonoc_env.sv"
+  `include "floonoc_router_env_cfg.sv"
+  `include "floonoc_router_env.sv"
   `include "floonoc_smoke_test.sv"
   `include "floonoc_negative_tests.sv"
   `include "floonoc_trace_test.sv"
 
-endpackage : floonoc_uvm_pkg
+endpackage : floonoc_router_tb_pkg

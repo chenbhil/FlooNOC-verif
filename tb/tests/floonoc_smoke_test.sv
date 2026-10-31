@@ -7,7 +7,7 @@ class floonoc_smoke_test extends uvm_test;
 
   `uvm_component_utils(floonoc_smoke_test)
 
-  floonoc_env env;
+  floonoc_router_env env;
 
   // Budgets in cycles of the 10ns clock. The sequence budget catches stalled
   // stimulus (e.g. permanent backpressure); the drain budget catches accepted
@@ -15,13 +15,17 @@ class floonoc_smoke_test extends uvm_test;
   int unsigned seq_cycle_budget   = 5000;
   int unsigned drain_cycle_budget = 2000;
 
+  // Ladder rungs set this to the exact number of flits that must match;
+  // -1 = any non-zero number (smoke).
+  int exp_matched = -1;
+
   function new(string name, uvm_component parent);
     super.new(name, parent);
   endfunction
 
   virtual function void build_phase(uvm_phase phase);
     super.build_phase(phase);
-    env = floonoc_env::type_id::create("env", this);
+    env = floonoc_router_env::type_id::create("env", this);
   endfunction
 
   // The stimulus. Derived tests override only this; watchdogs, drain and the
@@ -29,7 +33,7 @@ class floonoc_smoke_test extends uvm_test;
   virtual task run_stimulus();
     floonoc_smoke_seq seq;
     seq = floonoc_smoke_seq::type_id::create("seq");
-    seq.start(env.agent.sqr);
+    seq.start(env.vsqr);
   endtask
 
   virtual task run_phase(uvm_phase phase);
@@ -81,7 +85,8 @@ class floonoc_smoke_test extends uvm_test;
     uvm_report_server svr = uvm_report_server::get_server();
     bit fail = (svr.get_severity_count(UVM_ERROR) > 0) ||
                (svr.get_severity_count(UVM_FATAL) > 0) ||
-               (env.sb.n_matched == 0) || (env.sb.n_mismatched > 0);
+               (env.sb.n_matched == 0) || (env.sb.n_mismatched > 0) ||
+               (exp_matched >= 0 && int'(env.sb.n_matched) != exp_matched);
     super.report_phase(phase);
     if (fail) begin
       `uvm_info("RESULT", "*** TEST FAILED ***", UVM_NONE)

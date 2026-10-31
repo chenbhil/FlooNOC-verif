@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 // Top-level testbench: clock/reset generation, DUT (floo_router) instance,
-// purpose-built interface, SVA checker, config_db publication of the virtual
+// one floonoc_port_if per router port, SVA checker, config_db publication of the virtual
 // interface, run_test(), waveform hook and a global watchdog.
 // -----------------------------------------------------------------------------
 `include "dut_config.svh"
@@ -11,7 +11,7 @@ module tb_top;
   import floo_pkg::*;
   import floo_tb_common_pkg::*;
   import floo_tb_router_pkg::*;
-  import floonoc_uvm_pkg::*;
+  import floonoc_router_tb_pkg::*;
 
   // ---------------------------------------------------------------------------
   // Clock / reset
@@ -35,21 +35,32 @@ module tb_top;
   // ---------------------------------------------------------------------------
   // Interface + DUT
   // ---------------------------------------------------------------------------
-  floonoc_router_if rif (.clk(clk), .rst_n(rst_n));
+  // One interface per router port; env.port_<dir> drives or observes each.
+  floonoc_port_if pif [NumPorts] (.clk(clk), .rst_n(rst_n));
 
-  // Map flat per-port interface signals onto the DUT's [port][virt_channel]
-  // arrays (NumVirtChannels == 1).
+  // DUT ports are [port][virt_channel] (NumVirtChannels == 1).
   logic  [NumPorts-1:0][0:0] dut_valid_in, dut_ready_in;
   logic  [NumPorts-1:0][0:0] dut_valid_out, dut_ready_out;
   flit_t [NumPorts-1:0][0:0] dut_data_in, dut_data_out;
 
-  for (genvar p = 0; p < NumPorts; p++) begin : gen_if_map
-    assign dut_valid_in[p][0]  = rif.valid_in[p];
-    assign rif.ready_in[p]     = dut_ready_in[p][0];
-    assign dut_data_in[p][0]   = rif.data_in[p];
-    assign rif.valid_out[p]    = dut_valid_out[p][0];
-    assign dut_ready_out[p][0] = rif.ready_out[p];
-    assign rif.data_out[p]     = dut_data_out[p][0];
+  // Flat copies for the protocol SVA (read-only).
+  logic [NumPorts-1:0] sva_valid_in, sva_ready_in, sva_valid_out, sva_ready_out;
+
+  for (genvar p = 0; p < NumPorts; p++) begin : gen_port
+    assign dut_valid_in[p][0]  = pif[p].valid_in;
+    assign dut_data_in[p][0]   = pif[p].data_in;
+    assign dut_ready_out[p][0] = pif[p].ready_out;
+    assign pif[p].ready_in     = dut_ready_in[p][0];
+    assign pif[p].valid_out    = dut_valid_out[p][0];
+    assign pif[p].data_out     = dut_data_out[p][0];
+    assign sva_valid_in[p]     = pif[p].valid_in;
+    assign sva_ready_in[p]     = pif[p].ready_in;
+    assign sva_valid_out[p]    = pif[p].valid_out;
+    assign sva_ready_out[p]    = pif[p].ready_out;
+    // Time-0 set, no delay: runs before UVM's build phase. Path ends in
+    // "<agent>.*" so only that agent's children see it.
+    initial uvm_config_db#(virtual floonoc_port_if)::set(
+        null, $sformatf("uvm_test_top.env.%s.*", port_agent_name(p)), "port_vif", pif[p]);
   end
 
   localparam xy_id_t RouterId = '{
@@ -93,17 +104,17 @@ module tb_top;
   floonoc_router_sva i_sva (
     .clk       ( clk           ),
     .rst_n     ( rst_n         ),
-    .valid_in  ( rif.valid_in  ),
-    .ready_in  ( rif.ready_in  ),
-    .valid_out ( rif.valid_out ),
-    .ready_out ( rif.ready_out )
+    .valid_in  ( sva_valid_in ),
+    .ready_in  ( sva_ready_in ),
+    .valid_out ( sva_valid_out ),
+    .ready_out ( sva_ready_out )
   );
 
   // ---------------------------------------------------------------------------
   // UVM entry
   // ---------------------------------------------------------------------------
   initial begin
-    uvm_config_db#(virtual floonoc_router_if)::set(null, "*", "vif", rif);
+    uvm_config_db#(virtual floonoc_port_if)::set(null, "uvm_test_top.env.vsqr", "clk_vif", pif[0]);
     run_test();
   end
 
