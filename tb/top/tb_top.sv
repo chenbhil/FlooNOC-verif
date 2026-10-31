@@ -67,9 +67,13 @@ module tb_top;
   // +eject_stub: a wire-level stand-in for a real NI on the Eject port, used
   // only by floonoc_rung6_passive_port_test (which makes env.port_eject
   // passive, so no UVM driver writes these pins). Sends two flits in through
-  // Eject back to back (valid stays high across the two; only data changes
-  // after the first handshake), holding valid/data until ready, and is an
+  // Eject back to back, holding valid/data until ready, and is an
   // always-ready sink of the Eject output.
+  // Valid deliberately stays high across the two flits (only data changes):
+  // under --timing in Verilator 5.052 a MODULE-scope process mis-orders two
+  // NBAs to one variable from different source sites across a loop back-edge
+  // (they commit in source order, so deassert-then-reassert leaves valid low).
+  // Do not "simplify" this back to a per-flit deassert.
   // ---------------------------------------------------------------------------
   localparam int unsigned EjectP = 32'(Eject);
 
@@ -77,6 +81,10 @@ module tb_top;
     floonoc_router_flit_item it;
     int unsigned dx [2];
     if ($test$plusargs("eject_stub")) begin
+      string tn;
+      if (!$value$plusargs("UVM_TESTNAME=%s", tn) || tn != "floonoc_rung6_passive_port_test") begin
+        $fatal(1, "+eject_stub drives the Eject pins and is only valid with +UVM_TESTNAME=floonoc_rung6_passive_port_test (got '%s')", tn);
+      end
       dx[0] = 2;
       dx[1] = 0;
       pif[EjectP].valid_in  = 1'b0;

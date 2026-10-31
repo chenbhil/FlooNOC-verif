@@ -72,6 +72,27 @@ class floonoc_rung6_seq extends floonoc_smoke_seq;
 endclass
 
 
+// Records the handshake time of every item written to it (accept_time for
+// input-side items, obs_time for output-side ones). Used by rungs 4 and 5 to
+// assert WHEN things happened, not just that they happened.
+class floonoc_time_rec extends uvm_subscriber #(floonoc_flit_item);
+  `uvm_component_utils(floonoc_time_rec)
+  realtime times [$];
+  bit      use_obs = 1'b0;
+  function new(string name, uvm_component parent); super.new(name, parent); endfunction
+  virtual function void write(floonoc_flit_item t);
+    times.push_back(use_obs ? t.obs_time : t.accept_time);
+  endfunction
+  function bit all_same();
+    foreach (times[i]) if (times[i] != times[0]) return 0;
+    return 1;
+  endfunction
+  function bit all_distinct();
+    foreach (times[i]) for (int j = i + 1; j < times.size(); j++) if (times[i] == times[j]) return 0;
+    return 1;
+  endfunction
+endclass
+
 // Rung 1: one flit, Eject -> East.
 class floonoc_rung1_one_flit_test extends floonoc_smoke_test;
   `uvm_component_utils(floonoc_rung1_one_flit_test)
@@ -105,21 +126,62 @@ endclass
 // Rung 4: two ports inject in the same cycle to DIFFERENT outputs.
 class floonoc_rung4_parallel_test extends floonoc_smoke_test;
   `uvm_component_utils(floonoc_rung4_parallel_test)
+  floonoc_time_rec in_t;
   function new(string name, uvm_component parent); super.new(name, parent); exp_matched = 2; endfunction
+  virtual function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    in_t = floonoc_time_rec::type_id::create("in_t", this);
+  endfunction
+  virtual function void connect_phase(uvm_phase phase);
+    super.connect_phase(phase);
+    for (int unsigned p = 0; p < NumPorts; p++) env.port[p].mon.in_ap.connect(in_t.analysis_export);
+  endfunction
   virtual task run_stimulus();
     floonoc_rung4_seq s = floonoc_rung4_seq::type_id::create("s");
     s.start(env.vsqr);
   endtask
+  virtual function void check_phase(uvm_phase phase);
+    super.check_phase(phase);
+    if (in_t.times.size() != 2) begin
+      `uvm_error("RUNG4", $sformatf("expected 2 input handshakes, saw %0d", in_t.times.size()))
+    end else if (!in_t.all_same()) begin
+      `uvm_error("RUNG4", $sformatf("the two inputs did not handshake in the same cycle: %0t vs %0t",
+                                    in_t.times[0], in_t.times[1]))
+    end
+  endfunction
 endclass
 
 // Rung 5: three ports inject in the same cycle to the SAME output (contention).
 class floonoc_rung5_contention_test extends floonoc_smoke_test;
   `uvm_component_utils(floonoc_rung5_contention_test)
+  floonoc_time_rec in_t, out_t;
   function new(string name, uvm_component parent); super.new(name, parent); exp_matched = 3; endfunction
+  virtual function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    in_t  = floonoc_time_rec::type_id::create("in_t", this);
+    out_t = floonoc_time_rec::type_id::create("out_t", this);
+    out_t.use_obs = 1'b1;
+  endfunction
+  virtual function void connect_phase(uvm_phase phase);
+    super.connect_phase(phase);
+    for (int unsigned p = 0; p < NumPorts; p++) env.port[p].mon.in_ap.connect(in_t.analysis_export);
+    env.port[32'(Eject)].mon.out_ap.connect(out_t.analysis_export);
+  endfunction
   virtual task run_stimulus();
     floonoc_rung5_seq s = floonoc_rung5_seq::type_id::create("s");
     s.start(env.vsqr);
   endtask
+  virtual function void check_phase(uvm_phase phase);
+    super.check_phase(phase);
+    if (in_t.times.size() != 3 || !in_t.all_same()) begin
+      `uvm_error("RUNG5", $sformatf("the 3 inputs must handshake in one cycle: saw %0d handshake(s), same-cycle=%0b",
+                                    in_t.times.size(), in_t.all_same()))
+    end
+    if (out_t.times.size() != 3 || !out_t.all_distinct()) begin
+      `uvm_error("RUNG5", $sformatf("the 3 Eject deliveries must fall in 3 distinct cycles: saw %0d, distinct=%0b",
+                                    out_t.times.size(), out_t.all_distinct()))
+    end
+  endfunction
 endclass
 
 // Rung 6: the Eject port is PASSIVE and driven by the tb_top stub
