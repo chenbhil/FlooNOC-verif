@@ -23,6 +23,7 @@
 > | Task 3 builds the stimulus checker | already exists after SP1; SP2 only wires it and adds NM6 |
 > | Gates diff against a scratchpad baseline log | baselines live in `logs/baseline/` (scratchpad is wiped between sessions) |
 > | No ladder | add the mesh ladder (spec Section 5) and its runner |
+> | Task 6 runs xezim and fixes the bench around xezim deltas | Verilator only. xezim is a separate bug-hunt session after SP1+SP2 (spec Section 4, xezim policy) |
 >
 > Still valid as written: monitor-fed mesh scoreboard, `accept_time` stamped by the monitor, NM6 written first and
 > shown vacuous, `floonoc_mesh_env_cfg` (per-port active/passive, `check_src_id`, `has_link_mon`, `has_vsqr`),
