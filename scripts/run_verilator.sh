@@ -8,8 +8,10 @@
 #   run_verilator.sh run-test <test> [+plusargs]
 #                                          - run any positive router test
 #                                            (expects PASS)
-#   run_verilator.sh run-neg <test> <re>   - run negative test (expects a
-#                                            controlled FAIL matching <re>)
+#   run_verilator.sh run-neg <test> <re> [<re2>]
+#                                          - run negative test (expects a
+#                                            controlled FAIL matching <re>
+#                                            and, if given, also <re2>)
 #   run_verilator.sh waves                 - FST run with bounded retry (KI-1)
 #   run_verilator.sh waves-vcd             - VCD run (stable fallback, no retry)
 #   run_verilator.sh build-unit / run-unit <test> [+plusargs] - unit ladder (tb_top_unit, no DUT)
@@ -324,7 +326,12 @@ case "${1:-}" in
       echo "[verilator] run-neg FAILED: $TESTNAME did not report expected diagnostic /$EXPECT_RE/" >&2
       exit 1
     fi
-    echo "[verilator] run-neg PASS: $TESTNAME failed as intended with /$EXPECT_RE/ (log: $NEG_LOG)"
+    EXPECT_RE2="${4:-}"
+    if [[ -n "$EXPECT_RE2" ]] && ! grep -Eq "$EXPECT_RE2" "$NEG_LOG"; then
+      echo "[verilator] run-neg FAILED: $TESTNAME did not also report /$EXPECT_RE2/" >&2
+      exit 1
+    fi
+    echo "[verilator] run-neg PASS: $TESTNAME failed as intended with /$EXPECT_RE/${EXPECT_RE2:+ and /$EXPECT_RE2/} (log: $NEG_LOG)"
     ;;
 
   waves)

@@ -33,6 +33,8 @@ class floonoc_smoke_test extends uvm_test;
   virtual task run_stimulus();
     floonoc_smoke_seq seq;
     seq = floonoc_smoke_seq::type_id::create("seq");
+    // Every flit sent must match: a silently dropped flit fails the test.
+    if (exp_matched < 0) exp_matched = $size(floonoc_smoke_seq::DirectedFlits) + int'(seq.num_random);
     seq.start(env.vsqr);
   endtask
 

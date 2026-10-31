@@ -81,8 +81,12 @@ class floonoc_neg_encode_test extends floonoc_smoke_test;
   virtual function void build_phase(uvm_phase phase);
     super.build_phase(phase);
     uvm_config_db#(int)::set(this, "env.port_eject.drv", "corrupt_encode_idx", 0);
-    // The true expectation can never drain; keep the budget short.
-    drain_cycle_budget = 300;
+    // The swapped flit is still delivered and matched (scoreboard 25/25,
+    // mismatched=0), so the default drain budget is not an issue here; only
+    // the Eject agent's stimulus checker reports this fault. The router
+    // item's intent->wire encode (floonoc_router_flit_item::fill_wire) is NOT
+    // checked by this bench at run time, because the stim checker's intent is
+    // taken after prepare()/fill_wire(); it is guarded by unit ladder rungs 2-3.
   endfunction
 
 endclass : floonoc_neg_encode_test
