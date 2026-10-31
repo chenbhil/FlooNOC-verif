@@ -207,7 +207,10 @@ negative proves a reused router scoreboard catches a wrong turn inside the mesh;
 
 - ~~(f) xezim pass policy~~ — decided, see Section 4: Verilator first; xezim-only failures are fixed in xezim in a
   separate bug-hunt session.
-- SP1 naming: keep `floonoc_smoke_test` etc. as test names (scripts and docs reference them) — default yes.
+- ~~SP1 naming~~ — decided: keep the existing test names (`floonoc_smoke_test`, `floonoc_neg_*_test`, ...); scripts
+  and docs reference them.
+
+Spec approved 2026-10-31.
 
 ## 9. Future items (not in SP1/SP2)
 
