@@ -55,3 +55,4 @@ config/verilator_waivers.vlt
 +incdir+tb/env
 +incdir+tb/coverage
 +incdir+tb/tests
++incdir+tb/vip

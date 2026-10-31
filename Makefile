@@ -48,7 +48,7 @@ export MESH_TEST := $(TEST)
 endif
 PLUSARGS ?=
 
-.PHONY: all setup sources lint build build-vcd run run-negative waves waves-vcd cov clean doctor lint-mesh lint-mesh-uvm build-mesh run-mesh run-negative-mesh cov-mesh
+.PHONY: ladder-unit ladder-router all setup sources lint build build-vcd run run-negative waves waves-vcd cov clean doctor lint-mesh lint-mesh-uvm build-mesh run-mesh run-negative-mesh cov-mesh
 
 all: build
 
@@ -163,3 +163,10 @@ doctor:
 	@echo "dut       : floo_router (5 ports, XYRouting, 1 VC) — see docs/dut_scope.md"
 	@echo "sources   : $$(test -f build/sources.f && echo 'build/sources.f ('$$(grep -cv '+incdir+' build/sources.f)' files)' || echo 'not generated (run make sources)')"
 	@echo "mesh      : $$(test -x build/obj_dir_mesh/Vtb_top_mesh && echo 'built (build/obj_dir_mesh/Vtb_top_mesh)' || echo 'not built (run make build-mesh)')"
+
+# Test ladders: rungs in order, stop at the first failure (see scripts/run_ladder.sh)
+ladder-unit:
+	./scripts/run_ladder.sh unit
+
+ladder-router:
+	./scripts/run_ladder.sh router

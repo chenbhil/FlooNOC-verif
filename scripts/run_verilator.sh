@@ -12,6 +12,7 @@
 #                                            controlled FAIL matching <re>)
 #   run_verilator.sh waves                 - FST run with bounded retry (KI-1)
 #   run_verilator.sh waves-vcd             - VCD run (stable fallback, no retry)
+#   run_verilator.sh build-unit / run-unit <test> - unit ladder (tb_top_unit, no DUT)
 #   run_verilator.sh lint-mesh             - lint-only pass on the mesh DUT
 #   run_verilator.sh lint-mesh-uvm         - lint-only pass on the mesh UVM
 #                                            classes (no UVM top yet; compile-
@@ -64,6 +65,19 @@ TB_SOURCES=(
   tb/pkg/floonoc_uvm_pkg.sv
   tb/top/tb_top.sv
 )
+
+# Unit-ladder sources (no DUT; floo_pkg and the typedef include still come
+# from build/sources.f). Uses the router bench's config.
+TB_UNIT_SOURCES=(
+  config/dut_config.svh
+  tb/pkg/floo_tb_common_pkg.sv
+  tb/pkg/floo_tb_router_pkg.sv
+  tb/interfaces/floonoc_port_if.sv
+  tb/vip/floonoc_vip_pkg.sv
+  tb/pkg/floonoc_unit_tb_pkg.sv
+  tb/top/tb_top_unit.sv
+)
+UNIT_OBJ="$BUILD/obj_dir_unit"
 
 # Mesh bench sources. Fully disjoint from TB_SOURCES: the two benches are
 # never compiled into the same Verilator invocation (see docs/known_issues.md
@@ -340,6 +354,40 @@ case "${1:-}" in
       exit 1
     fi
     echo "[verilator] waves-vcd PASS -> waves/tb_top.vcd (log: $RUN_LOG)"
+    ;;
+
+  build-unit)
+    require_sources
+    log_and_run logs/build_unit.log \
+      verilator --binary -j 0 \
+        -CFLAGS "-I$UVM_HOME/src/dpi -I$PWD/tb/dpi/include -Wno-deprecated-declarations" \
+        -f config/verilator.f \
+        -f "$BUILD/sources.f" \
+        +incdir+"$UVM_HOME/src" \
+        "$UVM_HOME/src/uvm_pkg.sv" \
+        tb/dpi/uvm_dpi_nohdl.cc \
+        "${TB_UNIT_SOURCES[@]}" \
+        --top-module tb_top_unit \
+        -Mdir "$UNIT_OBJ" \
+        -o Vtb_top_unit
+    echo "[verilator] unit build PASS -> $UNIT_OBJ/Vtb_top_unit (log: logs/build_unit.log)"
+    ;;
+
+  run-unit)
+    TESTNAME="${2:?usage: run-unit <testname>}"
+    RUN_LOG="logs/run_unit_$TESTNAME.log"
+    [ -x "$UNIT_OBJ/Vtb_top_unit" ] || { echo "[verilator] ERROR: run 'build-unit' first" >&2; exit 1; }
+    set +e
+    log_and_run "$RUN_LOG" "$UNIT_OBJ/Vtb_top_unit" "+UVM_TESTNAME=$TESTNAME" +UVM_NO_RELNOTES \
+      "+verilator+coverage+file+logs/coverage_unit.dat"
+    rc=$?
+    set -e
+    if [ $rc -ne 0 ] || ! grep -q '^UVM_ERROR :    0$' "$RUN_LOG" || \
+       ! grep -q '^UVM_FATAL :    0$' "$RUN_LOG" || ! grep -q 'TEST PASSED' "$RUN_LOG"; then
+      echo "[verilator] run-unit FAILED: $TESTNAME (log: $RUN_LOG)" >&2
+      exit 1
+    fi
+    echo "[verilator] run-unit PASS: $TESTNAME (log: $RUN_LOG)"
     ;;
 
   lint-mesh)
