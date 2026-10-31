@@ -125,9 +125,11 @@ real plan after SP1 is merged). Content: the earlier mesh endpoint-agent plan, r
 `floonoc_port_if`, `floonoc_mesh_ep_agent` → `floonoc_port_agent`, mesh item becomes the subclass, RM8 calls
 `xy_out_port`. Keeps: monitor-fed scoreboard, NM6, env cfg, passive smoke with the `+ep0_stub` injector. Mesh ladder.
 
-**xezim passes** (after SP1 and SP2 are green on Verilator): run each ladder bottom-up on xezim, SP1 chunks first
-(unit ladder, then router ladder), then SP2. The first failing rung names the shape; reduce it to a repro under
-`/Users/chenbh/verification/xezim/repros/`. Never change the bench to avoid a xezim bug.
+**xezim policy (decided):** Verilator is the reference. SP1 and SP2 are developed and gated on Verilator only; their
+plans contain no xezim steps. Once a ladder passes on Verilator, any xezim failure on it is a xezim bug and gets fixed
+in xezim, never worked around in the bench. The xezim work is a **separate bug-hunt session** after the Verilator
+work: run each ladder bottom-up on xezim, SP1 chunks first (unit ladder, then router ladder), then SP2. The first
+failing rung names the shape; reduce it to a repro under `/Users/chenbh/verification/xezim/repros/` and fix it there.
 
 ## 5. Test ladders
 
@@ -203,9 +205,8 @@ negative proves a reused router scoreboard catches a wrong turn inside the mesh;
 
 ## 8. Open questions
 
-- **(f) xezim pass policy**: when a rung fails on xezim, stop until it is fixed upstream, or file the repro and
-  continue with that rung marked as a known failure (never by changing the bench)? Needed before the first xezim pass,
-  not before SP1.
+- ~~(f) xezim pass policy~~ — decided, see Section 4: Verilator first; xezim-only failures are fixed in xezim in a
+  separate bug-hunt session.
 - SP1 naming: keep `floonoc_smoke_test` etc. as test names (scripts and docs reference them) — default yes.
 
 ## 9. Future items (not in SP1/SP2)
