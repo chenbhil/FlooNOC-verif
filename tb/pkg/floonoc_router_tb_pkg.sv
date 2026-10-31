@@ -22,5 +22,6 @@ package floonoc_router_tb_pkg;
   `include "floonoc_smoke_test.sv"
   `include "floonoc_negative_tests.sv"
   `include "floonoc_trace_test.sv"
+  `include "floonoc_router_ladder_tests.sv"
 
 endpackage : floonoc_router_tb_pkg

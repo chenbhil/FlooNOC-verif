@@ -63,6 +63,42 @@ module tb_top;
         null, $sformatf("uvm_test_top.env.%s.*", port_agent_name(p)), "port_vif", pif[p]);
   end
 
+  // ---------------------------------------------------------------------------
+  // +eject_stub: a wire-level stand-in for a real NI on the Eject port, used
+  // only by floonoc_rung6_passive_port_test (which makes env.port_eject
+  // passive, so no UVM driver writes these pins). Sends two flits in through
+  // Eject back to back (valid stays high across the two; only data changes
+  // after the first handshake), holding valid/data until ready, and is an
+  // always-ready sink of the Eject output.
+  // ---------------------------------------------------------------------------
+  localparam int unsigned EjectP = 32'(Eject);
+
+  initial begin : eject_stub
+    floonoc_router_flit_item it;
+    int unsigned dx [2];
+    if ($test$plusargs("eject_stub")) begin
+      dx[0] = 2;
+      dx[1] = 0;
+      pif[EjectP].valid_in  = 1'b0;
+      pif[EjectP].data_in   = '0;
+      pif[EjectP].ready_out = 1'b1;
+      wait (rst_n === 1'b1);
+      @(posedge clk);
+      foreach (dx[i]) begin
+        it = new($sformatf("stub_%0d", i));
+        it.src_port = EjectP;
+        it.dst_x    = x_bits_t'(dx[i]);
+        it.dst_y    = 1;
+        it.payload  = payload_t'(64'h5700_0000_0000_0000 + 64'(i));
+        it.fill_wire();
+        pif[EjectP].valid_in <= 1'b1;
+        pif[EjectP].data_in  <= it.as_flit();
+        do @(posedge clk); while (!(pif[EjectP].valid_in === 1'b1 && pif[EjectP].ready_in === 1'b1));
+      end
+      pif[EjectP].valid_in <= 1'b0;
+    end
+  end
+
   localparam xy_id_t RouterId = '{
     x:       x_bits_t'(RouterX),
     y:       y_bits_t'(RouterY),
