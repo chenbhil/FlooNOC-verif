@@ -33,8 +33,19 @@ class floonoc_mesh_smoke_seq extends uvm_sequence;
   // what actually exercises the per-pair ordering check R6.
   int unsigned num_random = 15;
 
-  // Running index, used for the directed payload signature.
-  protected int unsigned n_sent = 0;
+  // Phase A only (every link once): mesh ladder rung 4.
+  bit links_only = 1'b0;
+
+  // Flits handed to a driver; also the directed payload signature index.
+  int unsigned n_sent = 0;
+
+  // What body() sends with the current knobs: NumLinks (phase A), then
+  // 4 (two diagonals, both directions) + 3 (ordering burst) + num_random.
+  // On a 1x1 mesh phases B and C send nothing.
+  function int unsigned expected_sends();
+    if (links_only) return NumLinks;
+    return NumLinks + ((NumRouters > 1) ? 7 : 0) + num_random;
+  endfunction
 
   function new(string name = "floonoc_mesh_smoke_seq");
     super.new(name);
@@ -97,6 +108,8 @@ class floonoc_mesh_smoke_seq extends uvm_sequence;
                       $sformatf("link R%0d.%0s", r, dir_name(d)));
       end
     end
+
+    if (links_only) return;
 
     // --- Directed phase B: both diagonals, both directions -----------------
     send_pair(router_idx(0, 0), router_idx(MeshX-1, MeshY-1), "diag-main");

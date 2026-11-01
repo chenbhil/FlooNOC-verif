@@ -26,6 +26,7 @@ package floonoc_mesh_tb_pkg;
   `include "floonoc_mesh_vsequencer.sv"
   `include "floonoc_mesh_smoke_seq.sv"
   `include "floonoc_mesh_hotspot_seq.sv"
+  `include "floonoc_mesh_env_cfg.sv"
   `include "floonoc_mesh_scoreboard.sv"
   `include "floonoc_mesh_cov.sv"
   `include "floonoc_mesh_link_cov.sv"

@@ -119,7 +119,8 @@ run-negative-mesh:
 	./scripts/run_verilator.sh run-neg-mesh floonoc_mesh_neg_stall_test   'forward progress stopped'
 	./scripts/run_verilator.sh run-neg-mesh floonoc_mesh_neg_path_test    'path violation'
 	./scripts/run_verilator.sh run-neg-mesh floonoc_mesh_neg_simul_test   'simultaneity violated: source R[0-9]+'
-	@echo "[run-negative-mesh] all 5 fault injections were caught — mesh checkers are effective"
+	./scripts/run_verilator.sh run-neg-mesh floonoc_mesh_neg_encode_test  'stimulus mismatch at port 0' 'matched=[0-9]+ mismatched=0 pending=0'
+	@echo "[run-negative-mesh] all 6 fault injections were caught — mesh checkers are effective"
 
 waves:
 	./scripts/run_verilator.sh waves

@@ -110,6 +110,9 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
   // flit, integers only, so the text survives the item-class change in SP2.
   bit trace_en = 1'b0;
 
+  // RM8 completeness needs the link monitor; off when the env has none.
+  bit check_hops = 1'b1;
+
   function new(string name, uvm_component parent);
     super.new(name, parent);
     in_imp  = new("in_imp", this);
@@ -123,6 +126,7 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
     void'(uvm_config_db#(int)::get(this, "", "corrupt_route_idx", corrupt_route_idx));
     void'(uvm_config_db#(int)::get(this, "", "corrupt_hop_idx", corrupt_hop_idx));
     void'(uvm_config_db#(bit)::get(this, "", "trace_en", trace_en));
+    void'(uvm_config_db#(bit)::get(this, "", "check_hops", check_hops));
   endfunction
 
   // N2 helper: pick a router that is neither the true destination nor the
@@ -301,7 +305,7 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
     // still stuck in flight (NM3, or a real stall already reported above)
     // has legitimately not crossed all its links yet, and flagging that too
     // would be a second report of the same fault.
-    if (pending_count() == 0 && n_delivered == n_accepted) begin
+    if (check_hops && pending_count() == 0 && n_delivered == n_accepted) begin
       if (n_hops != exp_hop_sum) begin
         `uvm_error("SB", $sformatf(
           "link hop count mismatch: observed %0d router-to-router hops, XY model predicts %0d for the %0d accepted flits",
@@ -315,9 +319,13 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
     `uvm_info("SB", $sformatf(
       "accepted=%0d delivered=%0d matched=%0d mismatched=%0d pending=%0d",
       n_accepted, n_delivered, n_matched, n_mismatched, pending_count()), UVM_LOW)
-    `uvm_info("SB", $sformatf(
-      "hops checked=%0d (XY model predicts %0d) path_violations=%0d",
-      n_hops, exp_hop_sum, n_path_violations), UVM_LOW)
+    if (check_hops) begin
+      `uvm_info("SB", $sformatf(
+        "hops checked=%0d (XY model predicts %0d) path_violations=%0d",
+        n_hops, exp_hop_sum, n_path_violations), UVM_LOW)
+    end else begin
+      `uvm_info("SB", "hops not checked (no link monitor in this env)", UVM_LOW)
+    end
     foreach (lat_by_hops[h])
       `uvm_info("LAT", $sformatf("accept-to-deliver cycles, %0d hop(s): %s", h, lat_by_hops[h].str()), UVM_LOW)
     foreach (lat_by_src[s])

@@ -24,7 +24,7 @@ class floonoc_mesh_trace_test extends floonoc_mesh_smoke_test;
     floonoc_mesh_smoke_seq seq;
     seq = floonoc_mesh_smoke_seq::type_id::create("seq");
     seq.num_random = 0;
-    seq.start(env.vsqr);
+    run_smoke_seq(seq);
   endtask
 
 endclass : floonoc_mesh_trace_test

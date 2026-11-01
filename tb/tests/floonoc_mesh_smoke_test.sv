@@ -25,6 +25,10 @@ class floonoc_mesh_smoke_test extends uvm_test;
   int unsigned drain_base_cycles   = 1000;
   int unsigned drain_per_hop_cycles = 500;
 
+  // Expected matched-flit count. -1: derived from the smoke sequence's
+  // n_sent. A ladder rung sets it in new() (0 = a rung with no traffic).
+  int exp_matched = -1;
+
   function new(string name, uvm_component parent);
     super.new(name, parent);
   endfunction
@@ -38,15 +42,26 @@ class floonoc_mesh_smoke_test extends uvm_test;
     env = floonoc_mesh_env::type_id::create("env", this);
   endfunction
 
-  // The stimulus. Derived tests (hotspot) override only this; the watchdogs,
-  // drain and PASS criteria below are shared.
+  // Start a smoke sequence and check it sent exactly what its knobs promise:
+  // the scoreboard only checks what was accepted, so a sequence that silently
+  // sent fewer flits would otherwise still pass.
+  task run_smoke_seq(floonoc_mesh_smoke_seq seq);
+    seq.start(env.vsqr);
+    if (seq.n_sent != seq.expected_sends()) begin
+      `uvm_error("TEST", $sformatf("smoke sequence sent %0d flits, expected %0d",
+                                   seq.n_sent, seq.expected_sends()))
+    end
+    if (exp_matched < 0) exp_matched = int'(seq.n_sent);
+  endtask
+
+  // The stimulus. Derived tests (hotspot, rungs) override only this; the
+  // watchdogs, drain and PASS criteria below are shared.
   virtual task run_stimulus();
     floonoc_mesh_smoke_seq seq;
     seq = floonoc_mesh_smoke_seq::type_id::create("seq");
-    // +mesh_num_random=N resizes the random phase (default 15): 15 draws
-    // cover little of a large mesh's src x dst cross.
+    // +mesh_num_random=N resizes the random phase (default 15).
     void'($value$plusargs("mesh_num_random=%d", seq.num_random));
-    seq.start(env.vsqr);
+    run_smoke_seq(seq);
   endtask
 
   virtual task run_phase(uvm_phase phase);
@@ -99,7 +114,8 @@ class floonoc_mesh_smoke_test extends uvm_test;
     uvm_report_server svr = uvm_report_server::get_server();
     bit fail = (svr.get_severity_count(UVM_ERROR) > 0) ||
                (svr.get_severity_count(UVM_FATAL) > 0) ||
-               (env.sb.n_matched == 0) || (env.sb.n_mismatched > 0);
+               (exp_matched < 0 && env.sb.n_matched == 0) || (env.sb.n_mismatched > 0) ||
+               (exp_matched >= 0 && int'(env.sb.n_matched) != exp_matched);
     super.report_phase(phase);
     if (fail) begin
       `uvm_info("RESULT", "*** TEST FAILED ***", UVM_NONE)

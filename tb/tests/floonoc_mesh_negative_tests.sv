@@ -4,7 +4,7 @@
 // *** TEST FAILED *** with a specific diagnostic. They prove the mesh
 // scoreboard and watchdogs are not vacuous. Executed by
 // `make run-negative-mesh`, which inverts the pass criteria.
-// See docs/verification_plan.md rows NM1-NM5.
+// See docs/verification_plan.md rows NM1-NM6.
 //
 // Injection indices count ACCEPTED flits (floonoc_mesh_scoreboard::n_accepted).
 // RULE: NM1/NM2's indices (3 and 5) must land inside directed phase A (one
@@ -116,3 +116,27 @@ class floonoc_mesh_neg_simul_test extends floonoc_mesh_hotspot_test;
   endfunction
 
 endclass : floonoc_mesh_neg_simul_test
+
+
+// NM6: drive router 0's first flit with dst x/y swapped on the wire while the
+// driver's sent_ap publishes the true intent -> the endpoint agent's stimulus
+// checker must report it. The scoreboard alone CANNOT: it learns expectations
+// from the wire (monitor in_ap) and the DUT routes the swapped header
+// faithfully, so it reports mismatched=0 (`make run-negative-mesh` asserts
+// that with a second regex). Router 0 is (0,0); its first directed flit
+// (phase A) goes to its North neighbour (0,1), so the swap always changes the
+// destination (needs MeshY >= 2 and MeshX >= 2, true for every size we run).
+class floonoc_mesh_neg_encode_test extends floonoc_mesh_smoke_test;
+
+  `uvm_component_utils(floonoc_mesh_neg_encode_test)
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  virtual function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    uvm_config_db#(int)::set(this, "env.ep_0.drv", "corrupt_encode_idx", 0);
+  endfunction
+
+endclass : floonoc_mesh_neg_encode_test
