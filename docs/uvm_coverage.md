@@ -67,15 +67,17 @@ not verified against the standard text.
 
 ## Mesh bench functional coverage
 
-`tb/coverage/floonoc_mesh_cov.sv`, a `uvm_subscriber #(floonoc_mesh_flit_item)`
-on the mesh monitor's **output** analysis port, so every sample is a flit the
-DUT actually delivered.
+`tb/coverage/floonoc_mesh_cov.sv`, a `uvm_subscriber #(floonoc_flit_item)`
+connected to every endpoint monitor's **output** analysis port, so every
+sample is a flit the DUT actually delivered. It samples base items: router
+indices come from the wire IDs, and an ID outside the mesh is not sampled
+(`id_in_mesh`); the scoreboard reports that case.
 
 | Coverpoint | Samples | Bins | Derived from |
 |---|---|---|---|
-| `cp_src_router` | `t.src_router`, decoded from `hdr.src_id` | one bin per router | `NumRouters` |
-| `cp_dst_router` | `t.out_router`, the physical Eject port it surfaced on | one bin per router | `NumRouters` |
-| `cp_hops` | `t.exp_hops()` | `[1:MeshDiameter]` | `MeshDiameter = MeshX+MeshY-2` |
+| `cp_src_router` | `router_of(t.src_id)` | one bin per router | `NumRouters` |
+| `cp_dst_router` | `t.out_port`, the Eject port it surfaced on | one bin per router | `NumRouters` |
+| `cp_hops` | `hops_between(t.src_id, t.dst_id)` | `[1:MeshDiameter]` | `MeshDiameter = MeshX+MeshY-2` |
 | `cp_backpressure` | `t.backpressured` | `stalled` / `free` | — |
 | `x_src_dst` | cross of `cp_src_router` x `cp_dst_router` | `NumRouters^2` | see the ceiling note below |
 

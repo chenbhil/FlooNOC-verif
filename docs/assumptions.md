@@ -82,8 +82,11 @@ crossbar logic in `floo_router.sv`.
 handshake that `hdr.src_id` decodes to the physical input port it arrived
 on (`MON` error otherwise). An encode bug in the driver therefore surfaces
 at the input, not as a confusing "unexpected flit" downstream. The
-scoreboard's expectations come from the driver's intent (`sent_ap`), not
-from this decode; see verification_plan.md N4.
+scoreboard's expectations come from the endpoint monitor's input observation
+(what the DUT accepted), so the check also works on a passive port. The
+driver's intent (`sent_ap`) is compared with that observation by the stimulus
+checker on each active port, which is where an encode bug is caught; see
+verification_plan.md N4.
 
 **Invalidated if:** collective operations are enabled.
 
@@ -99,7 +102,8 @@ that undocumented behavior must not be guessed.
 ## Mesh-bench assumptions
 
 These apply to `tb_top_mesh` only. The single-router assumptions above are
-unchanged by the mesh bench, which shares no code with it.
+unchanged by the mesh bench, which shares the VIP and `floo_tb_common_pkg`
+with it but is never compiled with it.
 
 ### A4-M — Per-pair ordering holds across the mesh
 
@@ -161,7 +165,9 @@ test.
 ### A7-M — Inter-router links are observed by hierarchical reference
 
 The per-hop path check (RM8) needs the North/East/South/West handshakes,
-which `floonoc_mesh_if` does not expose. `tb_top_mesh` copies them into the
+which `floonoc_mesh_if` does not expose. `floonoc_mesh_if` is a read-only tap
+over the Eject ports only; the endpoints are driven and observed through
+`floonoc_port_if` (`pif[r]`), not through it. `tb_top_mesh` copies them into the
 read-only `floonoc_mesh_link_if` through hierarchical references to
 `i_mesh.dut_valid_out` / `dut_ready_out` / `dut_data_out`. Those arrays belong
 to **our** wrapper `floonoc_mesh_dut`, not to vendor RTL. Nothing is driven

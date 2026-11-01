@@ -73,13 +73,15 @@ UVM_ERROR :    0
 [verilator] run PASS (log: logs/run.log, coverage: logs/coverage.dat)
 ```
 
-### Mesh bench (2x2 mesh of routers)
+### Mesh bench (MeshX x MeshY mesh of routers, 2x2 by default)
 
-A second, independent bench over a 2x2 mesh of `floo_router` instances
-(`tb/top/floonoc_mesh_dut.sv`, driven by `floonoc_mesh_tb_pkg` on the shared
-VIP). It shares no code with the single-router bench and builds as a separate Verilator
-binary with its own top module, object directory and coverage file — the two
-must never be compiled into one invocation (see `docs/known_issues.md`).
+A second, independent bench over a `MeshX` x `MeshY` mesh of `floo_router`
+instances (2x2 by default; `tb/top/floonoc_mesh_dut.sv`, driven by
+`floonoc_mesh_tb_pkg` on the shared VIP). It shares the VIP and
+`floo_tb_common_pkg` with the single-router bench but is never compiled with
+it: it builds as a separate Verilator binary with its own top module, object
+directory and coverage file, and the two must never be compiled into one
+invocation (see `docs/known_issues.md`).
 
 ```sh
 export UVM_HOME=/path/to/1800.2-2017-1.0
@@ -137,8 +139,9 @@ legal flits.
 
 Mesh size is set in `config/dut_config_mesh.svh`. The UVM layer derives every
 bound from it (`NumRouters`, `MeshDiameter`), so no mesh dimension is
-hardcoded above the config header — though only the 2x2 shape is verified,
-and `floo_tb_mesh_pkg`'s elaboration-time `MeshCoordWidthGuard` is what
+hardcoded above the config header — though only the sizes in
+`docs/compatibility.md` are verified (2x2 and 5x5 on the current bench; 3x3
+and 4x4 in the earlier sweep), and `floo_tb_mesh_pkg`'s elaboration-time `MeshCoordWidthGuard` is what
 stops a coordinate width too narrow for the configured dimensions from
 silently truncating.
 

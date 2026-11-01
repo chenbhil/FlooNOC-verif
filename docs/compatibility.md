@@ -73,6 +73,7 @@ mesh bench was not touched (SP2).
 | Stage | Result | Evidence |
 |---|---|---|
 | Behavior-neutral restructure | **PASS** — the 10-line transaction trace (`floonoc_trace_test`, directed flits, every output always ready) is identical before and after every step (`scripts/trace_gate.sh`) | `logs/baseline/router_trace.txt` |
+| Mesh trace gate (`scripts/trace_gate.sh check mesh`) | diffs `floonoc_mesh_trace_test` (smoke phases A-C with `num_random = 0`, every Eject output always ready) against `logs/baseline/mesh_trace{,_sb}.txt` (15 trace lines at 2x2). Used to prove SP2 Tasks 1 and 3 behavior-neutral | `logs/baseline/mesh_trace.txt`, `scripts/trace_gate.sh` |
 | Unit ladder | **PASS** — `[ladder] unit: all 8 rungs PASS` (tb_top_unit, no DUT) | `make ladder-unit` |
 | Router ladder | **PASS** — `[ladder] router: all 7 rungs PASS` (rungs 1-6 + `floonoc_smoke_test`), then N1-N4 | `make ladder-router` |
 | Smoke with concurrency | **PASS** — 52/52/52, `mismatched=0 pending=0`, `flit_cg` 73.0%; rung 4 asserts two inputs handshake in the same cycle, rung 5 three same-cycle input handshakes and three distinct Eject delivery cycles (both proven by mutation to fail when the sequence is serialised) | `make run` (local baseline `logs/baseline/router_smoke_concurrent.log`, gitignored) |
@@ -146,7 +147,7 @@ measured in this session; none is copied from an expectation.
 | Smoke (default `num_random`) | **30/30/30**, 0 mismatches, 0 pending; hops **40 = XY model**, 0 path violations; `link_cg` **100% (8 links)**; `flit_cg` 85.7% | **102/102/102**, 0 mismatches, 0 pending; hops **188 = XY model**, 0 path violations; `link_cg` **100% (80 links)**; `flit_cg` 22.9% (see the note below) | `logs/run_mesh.log`, `logs/run_mesh_5x5.log` |
 | Hotspot ring + fill | 18/18/18, 0 mismatches, hops 18 = XY model | **104/104/104**, 0 mismatches, hops **208 = XY model**; `[LAT]` identical line-for-line to the pre-SP2 baseline `logs/baseline/mesh5_hotspot_ring_fill_sp2.log` (avg 71.5, min 36, max 115) | `logs/run_floonoc_mesh_hotspot_test.log`, `logs/run_floonoc_mesh_hotspot_test_5x5.log` |
 | Passive smoke (`ep_0` passive, wire stub on router 0) | 6/6/6 matched | 48/48/48 matched | `make run-passive-mesh`, `logs/run_floonoc_mesh_passive_test_5x5.log` |
-| Mesh ladder (`make ladder-mesh`) | **8/8 rungs PASS**, then NM1–NM6 **6/6 caught** | **8/8 rungs PASS**, then NM1–NM6 **6/6 caught** | 5x5: `logs/run_floonoc_mesh_*_5x5.log`; 2x2: `make ladder-mesh` output |
+| Mesh ladder (`make ladder-mesh`) | **8/8 rungs PASS**, then NM1–NM6 **6/6 caught** | **8/8 rungs PASS**, then NM1–NM6 **6/6 caught** | 5x5: `logs/run_floonoc_mesh_*_5x5.log`; 2x2: `logs/run_floonoc_mesh_rung*_test.log` |
 | Router side, rebuilt after the mesh work (2x2) | unit ladder **8/8**, router ladder **7/7** + N1–N4 **4/4 caught**, trace gate **IDENTICAL (10 lines)** | not run | `make ladder-unit`, `make ladder-router`, `scripts/trace_gate.sh check` |
 | Functional / assertion / line coverage (`make cov-mesh`, smoke) | **88.9%** (32/36), `flit_cg` 85.7%, assertion **75% (3/4)**, DUT line **48.9% (44/90)** | not re-measured for SP2 | `logs/coverage_summary_mesh.log` |
 

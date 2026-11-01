@@ -100,31 +100,21 @@ hard limit.
 
 **Status:** structural, permanent. Not a defect — a rule the build enforces.
 
-`floo_tb_common_pkg` + `floo_tb_router_pkg` (single-router) and
-`floo_tb_mesh_pkg` (mesh, which imports the same `floo_tb_common_pkg`) export
-overlapping names (`NumPorts`, `FlitDataW`, `InFifoDepth`, `OutFifoDepth`, `x_bits_t`, `y_bits_t`,
-`port_id_t`, `payload_t`, `flit_t`, `xy_id_t`, `hdr_t`, `dir_name`) with
-**different values** — the mesh's coordinate widths and port counts describe a
-different DUT. `config/dut_config.svh` and
-`config/dut_config_mesh.svh` are likewise parallel headers.
+Both benches compile the same `floo_tb_common_pkg`, `floonoc_port_if` and
+`floonoc_vip_pkg`, each under its own config header: `config/dut_config.svh`
+(single-router) or `config/dut_config_mesh.svh` (mesh, which maps its
+`FLOO_VERIF_MESH_*` inputs onto the bench-neutral `FLOO_VERIF_*` names that
+`floo_tb_common_pkg` reads). `floo_tb_mesh_pkg` holds only the mesh-only
+constants and helpers (size, topology, path model, ID helpers). The two
+headers give the same neutral names different values, so the two benches must
+never share a Verilator invocation. If they did, the clash would show up at
+compile time: a macro redefinition, or the common package compiled under two
+configurations.
 
-Two independent guards keep them apart:
-
-1. **Separate compiles.** `scripts/run_verilator.sh` keeps `TB_SOURCES` and
-   `TB_MESH_SOURCES` disjoint, with separate top modules (`tb_top` /
-   `tb_top_mesh`), object directories (`build/obj_dir` /
-   `build/obj_dir_mesh`) and coverage files (`logs/coverage.dat` /
-   `logs/coverage_mesh.dat`).
-2. **Namespaced macros.** Every mesh config macro is `FLOO_VERIF_MESH_*`, so
-   even if both headers reached one compile unit there is no `` `define``
-   collision. The convention for any future third bench is
-   `FLOO_VERIF_<BENCH>_*`; the older single-router header keeps the
-   unprefixed names for now.
-
-What is left is the *good* failure mode: a file wildcard-importing both
-packages gets a **compile-time ambiguity error** naming the exact symbol, on
-the first unqualified use. Loud, immediate, and self-defending — unlike the
-silent macro substitution the namespacing closed. No file imports both.
+`scripts/run_verilator.sh` keeps them apart: `TB_SOURCES` and
+`TB_MESH_SOURCES` are separate lists, with separate top modules (`tb_top` /
+`tb_top_mesh`), object directories (`build/obj_dir` / `build/obj_dir_mesh`)
+and coverage files (`logs/coverage.dat` / `logs/coverage_mesh.dat`).
 
 ## KI-7 — Verilator cannot track per-bit drivenness through the mesh's generate wiring
 
@@ -212,6 +202,12 @@ intent vs observed flit, in order). Unit rungs 7-8 and N4 prove that; ladder
 rung 6 runs a passive Eject port with a wire-level stub in `tb_top`.
 Mesh: NM6 proves the active case; `floonoc_mesh_passive_test` runs `ep_0`
 passive with a wire-level stub.
+
+On the mesh, every endpoint monitor, passive ones included, checks
+`hdr.src_id == router_id(r)` on each input handshake, unless
+`check_src_id[r]` is cleared. With the check off, nothing compares
+`router_of(src_id)` with the port the flit entered on, and the scoreboard keys
+on `router_of(src_id)`.
 
 ## KI-10 — The router item's intent->wire encode is not checked at run time
 
