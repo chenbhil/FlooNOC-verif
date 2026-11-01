@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
-// Functional coverage on real delivered traffic (subscribes to the monitor's
-// output analysis port). Scope-appropriate items only: source router,
+// Functional coverage on real delivered traffic (subscribes to the endpoint
+// monitors' output analysis ports). Scope-appropriate items only: source router,
 // destination router, hop count, backpressure, and the src x dst cross.
 //
 // Bin ranges are derived from NumRouters / MeshDiameter, so a larger mesh

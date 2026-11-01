@@ -16,8 +16,8 @@
 //    pressure; the arbiter's FIFO-head requests are vendor-internal and are
 //    deliberately not read.
 //  - per-router Eject-input backpressure: stalled cycles (valid && !ready,
-//    from the vif) and backpressured handshakes (from the monitor's in_ap,
-//    which had no subscriber before).
+//    from the vif) and backpressured handshakes (fed by every endpoint
+//    monitor's in_ap, connected in the env).
 //  - arbitration after release: the source order at T's Eject, per-source
 //    deliveries per window of S consecutive T-ejections, and the largest
 //    number of other-source flits that left T while a given source had a

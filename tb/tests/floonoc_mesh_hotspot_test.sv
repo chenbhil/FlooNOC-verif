@@ -63,6 +63,9 @@ class floonoc_mesh_hotspot_test extends floonoc_mesh_smoke_test;
     seq.hold         = (hold != 0);
     seq.hold_cycles  = hold_cycles;
     seq.late_src_idx = late_src_idx;
+    if (env.vsqr == null) begin
+      `uvm_fatal("TEST", "this test starts a virtual sequence: set floonoc_mesh_env_cfg.has_vsqr = 1")
+    end
     seq.start(env.vsqr);
   endtask
 

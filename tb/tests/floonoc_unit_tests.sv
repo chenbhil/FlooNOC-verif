@@ -92,8 +92,15 @@ class floonoc_unit_item_wire_test extends floonoc_unit_test_base;
     super.new(name, parent);
   endfunction
 
+  function bit contains(string s, string sub);
+    for (int i = 0; i + sub.len() <= s.len(); i++) begin
+      if (s.substr(i, i + sub.len() - 1) == sub) return 1;
+    end
+    return 0;
+  endfunction
+
   virtual task checks();
-    floonoc_flit_item a, b, c;
+    floonoc_flit_item a, b, c, d;
     flit_t f;
     a = floonoc_flit_item::type_id::create("a");
     a.src_id  = '{x: 2'd3, y: 2'd0, port_id: 1'b1};
@@ -112,6 +119,10 @@ class floonoc_unit_item_wire_test extends floonoc_unit_test_base;
     check(c.same_flit(a) && c.out_port == 2 && c.is_output_obs, "output-side from_flit");
     c.payload = c.payload ^ payload_t'(1);
     check(!c.same_flit(a), "same_flit sees a payload difference");
+    d = floonoc_flit_item::type_id::create("d");
+    d.from_flit(f, 2, /*is_output*/ 1'b1, /*bp*/ 1'b0, "R7");
+    check(d.port_name == "R7", "from_flit stores the port label");
+    check(contains(d.convert2string(), "out=2(R7)"), "convert2string prints the port label");
   endtask
 
 endclass : floonoc_unit_item_wire_test

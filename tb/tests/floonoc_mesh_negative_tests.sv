@@ -135,6 +135,9 @@ class floonoc_mesh_neg_encode_test extends floonoc_mesh_smoke_test;
   endfunction
 
   virtual function void build_phase(uvm_phase phase);
+    if (MeshX < 2 || MeshY < 2) begin
+      `uvm_fatal("TEST", "the x/y swap needs both mesh dimensions >= 2 (MeshX, MeshY)")
+    end
     super.build_phase(phase);
     uvm_config_db#(int)::set(this, "env.ep_0.drv", "corrupt_encode_idx", 0);
   endfunction

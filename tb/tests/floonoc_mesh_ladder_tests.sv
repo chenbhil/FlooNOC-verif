@@ -59,7 +59,7 @@ class floonoc_mesh_rung1_item_test extends floonoc_mesh_rung_base;
     floonoc_mesh_flit_item it, d, c;
     floonoc_flit_item      b;
     uvm_object             o;
-    xy_id_t                id;
+    xy_id_t                id, lit;
     // Randomized items: constraint holds and wire fields follow.
     it = floonoc_mesh_flit_item::type_id::create("it");
     for (int k = 0; k < 200; k++) begin
@@ -96,6 +96,18 @@ class floonoc_mesh_rung1_item_test extends floonoc_mesh_rung_base;
     end
     check(hops_between(router_id(0), router_id(NumRouters - 1)) == MeshDiameter,
           "corner to corner is the diameter");
+    // Literal coordinates: an oracle independent of router_id and router_of
+    // agreeing with each other (both could be wrong in the same way).
+    if (MeshX >= 2) begin
+      id = router_id(1);
+      check(id.x == 1 && id.y == 0 && id.port_id == 0, "router_id(1) is (1,0,0)");
+    end
+    if (MeshY >= 2) begin
+      id = router_id(MeshX);
+      check(id.x == 0 && id.y == 1 && id.port_id == 0, "router_id(MeshX) is (0,1,0)");
+      lit.x = 0; lit.y = 1; lit.port_id = 0;
+      check(router_of(lit) == MeshX, "router_of of literal (0,1,0) is MeshX");
+    end
     id = router_id(0);
     id.port_id = 1'b1;
     check(!id_in_mesh(id), "port_id 1 is not an endpoint (one endpoint per router)");

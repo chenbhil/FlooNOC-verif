@@ -83,11 +83,12 @@ TB_UNIT_SOURCES=(
 )
 UNIT_OBJ="$BUILD/obj_dir_unit"
 
-# Mesh bench sources. Fully disjoint from TB_SOURCES: the two benches are
-# never compiled into the same Verilator invocation (see docs/known_issues.md
-# and config/dut_config_mesh.svh). Order matters: the UVM package must follow
-# the types package and the interface it uses, and precede the top that
-# imports it, and the SVA module must precede the top that instantiates it.
+# Mesh bench sources. Shares floo_tb_common_pkg, floonoc_port_if and
+# floonoc_vip_pkg with TB_SOURCES, but each bench compiles them under its own
+# config header, and the two benches are never compiled into the same Verilator
+# invocation (see docs/known_issues.md and config/dut_config_mesh.svh). Order:
+# config header -> common pkg -> mesh pkg -> VIP -> mesh tb pkg, then the
+# interfaces, DUT and SVA module before the top that instantiates them.
 TB_MESH_SOURCES=(
   config/dut_config_mesh.svh
   tb/pkg/floo_tb_common_pkg.sv
@@ -495,7 +496,7 @@ case "${1:-}" in
     MESH_TEST="${2:?usage: run-mesh-test <test> [+plusargs]}"
     export MESH_TEST
     shift 2
-    exec "$0" run-mesh "$@"
+    exec "$ROOT/scripts/run_verilator.sh" run-mesh "$@"
     ;;
 
   run-neg-mesh)

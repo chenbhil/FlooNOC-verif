@@ -35,11 +35,11 @@ package floo_tb_mesh_pkg;
   // fire after lint had passed.
   function automatic bit mesh_coord_width_guard();
     if (!((2 ** `FLOO_VERIF_X_BITS) >= MeshX)) begin
-      $error("floo_tb_mesh_pkg: FLOO_VERIF_X_BITS=%0d cannot represent MeshX=%0d (2**X_BITS=%0d < MeshX)",
+      $error("floo_tb_mesh_pkg: FLOO_VERIF_MESH_X_BITS=%0d cannot represent MeshX=%0d (2**X_BITS=%0d < MeshX)",
              `FLOO_VERIF_X_BITS, MeshX, 2 ** `FLOO_VERIF_X_BITS);
     end
     if (!((2 ** `FLOO_VERIF_Y_BITS) >= MeshY)) begin
-      $error("floo_tb_mesh_pkg: FLOO_VERIF_Y_BITS=%0d cannot represent MeshY=%0d (2**Y_BITS=%0d < MeshY)",
+      $error("floo_tb_mesh_pkg: FLOO_VERIF_MESH_Y_BITS=%0d cannot represent MeshY=%0d (2**Y_BITS=%0d < MeshY)",
              `FLOO_VERIF_Y_BITS, MeshY, 2 ** `FLOO_VERIF_Y_BITS);
     end
     return 1'b0;
@@ -185,6 +185,7 @@ package floo_tb_mesh_pkg;
   endfunction
 
   // Router-to-router links a flit from `src` to `dst` crosses (path size - 1).
+  // Only meaningful when id_in_mesh(src) && id_in_mesh(dst); port_id is ignored.
   function automatic int unsigned hops_between(xy_id_t src, xy_id_t dst);
     int unsigned path[$];
     exp_path(32'(src.x), 32'(src.y), dst, path);

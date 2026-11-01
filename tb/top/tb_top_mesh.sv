@@ -1,5 +1,6 @@
 // -----------------------------------------------------------------------------
-// Top-level testbench: clock/reset generation, DUT (2x2 mesh of floo_router)
+// Top-level testbench: clock/reset generation, DUT (MeshX x MeshY mesh of
+// floo_router, 2x2 by default)
 // instance, one floonoc_port_if per router Eject port plus a read-only
 // all-routers tap (floonoc_mesh_if), config_db publication, run_test() and a global watchdog.
 //
@@ -18,7 +19,8 @@
 // floogen-generated meshes agree on boundary behavior.
 //
 // The mesh RTL itself lives in tb/top/floonoc_mesh_dut.sv; this file is the
-// TB shell: clock/reset, the interface, config_db publication, run_test(),
+// TB shell: clock/reset, the port interfaces (pif[]) and the read-only mesh
+// tap (rif), config_db publication, run_test(),
 // waves hook and the last-resort watchdog. It is a new, independent
 // top-level — nothing here touches tb_top.sv or anything it depends on.
 // -----------------------------------------------------------------------------

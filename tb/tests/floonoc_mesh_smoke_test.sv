@@ -46,6 +46,9 @@ class floonoc_mesh_smoke_test extends uvm_test;
   // the scoreboard only checks what was accepted, so a sequence that silently
   // sent fewer flits would otherwise still pass.
   task run_smoke_seq(floonoc_mesh_smoke_seq seq);
+    if (env.vsqr == null) begin
+      `uvm_fatal("TEST", "this test starts a virtual sequence: set floonoc_mesh_env_cfg.has_vsqr = 1")
+    end
     seq.start(env.vsqr);
     if (seq.n_sent != seq.expected_sends()) begin
       `uvm_error("TEST", $sformatf("smoke sequence sent %0d flits, expected %0d",
@@ -91,7 +94,13 @@ class floonoc_mesh_smoke_test extends uvm_test;
         seq_cycle_budget, env.sb.pending_count()))
     end
 
-    // Drain: all accepted flits must eventually be delivered
+    // Drain: all accepted flits must eventually be delivered. The poll below
+    // runs on 10 ns boundaries (10k ns), which never coincide with posedges
+    // (5 ns + 10k ns). That matters because the monitor's in_ap write and the
+    // driver's item_done happen in the same timestep in different processes:
+    // a poll on a posedge could observe either order. The negedge wait makes
+    // the first pending_count() check structurally clear of that race.
+    @(negedge env.ep[0].mon.vif.clk);
     waited = 0;
     while (env.sb.pending_count() > 0 && waited < drain_budget) begin
       #10ns;
