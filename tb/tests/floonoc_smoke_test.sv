@@ -35,6 +35,17 @@ class floonoc_smoke_test extends uvm_test;
     bit derive = (exp_matched < 0);
     seq = floonoc_smoke_seq::type_id::create("seq");
     seq.start(env.vsqr);
+    // exp_matched below follows n_sent, so a sequence that silently sends
+    // fewer flits would still pass. Floor it from the configuration: every
+    // directed and random flit, and at least 2 per concurrent round.
+    begin
+      int unsigned floor_n = $size(floonoc_smoke_seq::DirectedFlits) + seq.num_random
+                             + 2 * seq.num_concurrent;
+      if (seq.n_sent < floor_n) begin
+        `uvm_error("TEST", $sformatf("sequence sent %0d flits, expected at least %0d",
+                                     seq.n_sent, floor_n))
+      end
+    end
     // Every flit the sequence handed to a driver must match: a silently
     // dropped flit fails the test. (report_phase also fails on n_matched==0.)
     if (derive) exp_matched = int'(seq.n_sent);
