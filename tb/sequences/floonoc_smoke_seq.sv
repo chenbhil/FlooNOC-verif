@@ -100,6 +100,17 @@ class floonoc_smoke_seq extends uvm_sequence;
       send(it);
       `uvm_info("SEQ", {"random:   ", it.convert2string()}, UVM_MEDIUM)
     end
+    // A concurrent round needs at least 2 active (driver-backed) ports.
+    // With fewer, $urandom_range(ports.size(), 2) below would pick k=2 from
+    // a 0/1-entry list. Skip the phase rather than index past the end.
+    if (num_concurrent > 0) begin
+      int unsigned n_active = 0;
+      for (int unsigned p = 0; p < NumPorts; p++) if (p_sequencer.sqr[p] != null) n_active++;
+      if (n_active < 2) begin
+        `uvm_warning("SEQ", $sformatf("concurrent phase skipped: %0d active port(s), need 2", n_active))
+        return;
+      end
+    end
     repeat (num_concurrent) begin
       floonoc_router_flit_item its[$];
       int unsigned ports[$];
