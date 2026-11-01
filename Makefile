@@ -48,7 +48,7 @@ export MESH_TEST := $(TEST)
 endif
 PLUSARGS ?=
 
-.PHONY: ladder-unit ladder-router all setup sources lint build build-vcd run run-negative waves waves-vcd cov clean doctor lint-mesh lint-mesh-uvm build-mesh run-mesh run-negative-mesh run-passive-mesh cov-mesh
+.PHONY: ladder-unit ladder-router ladder-mesh all setup sources lint build build-vcd run run-negative waves waves-vcd cov clean doctor lint-mesh lint-mesh-uvm build-mesh run-mesh run-negative-mesh run-passive-mesh cov-mesh
 
 all: build
 
@@ -175,3 +175,6 @@ ladder-unit:
 
 ladder-router:
 	./scripts/run_ladder.sh router
+
+ladder-mesh:
+	./scripts/run_ladder.sh mesh

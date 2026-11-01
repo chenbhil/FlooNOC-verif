@@ -5,10 +5,11 @@
 # own top (own compile unit).
 #   run_ladder.sh unit     - tb_top_unit, no DUT
 #   run_ladder.sh router   - tb_top, single floo_router
+#   run_ladder.sh mesh     - tb_top_mesh (size from MESH_X/MESH_Y, default 2x2)
 # -----------------------------------------------------------------------------
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-ladder="${1:?usage: run_ladder.sh unit|router}"
+ladder="${1:?usage: run_ladder.sh unit|router|mesh}"
 
 run_rungs() { # $1 = run command, rest = rungs ("test" or "test:+plusarg")
   local cmd="$1"; shift
@@ -51,5 +52,18 @@ case "$ladder" in
       floonoc_smoke_test
     make run-negative
     ;;
-  *) echo "usage: run_ladder.sh unit|router" >&2; exit 2 ;;
+  mesh)
+    ./scripts/run_verilator.sh build-mesh
+    run_rungs run-mesh-test \
+      floonoc_mesh_rung1_item_test \
+      floonoc_mesh_rung2_one_hop_test \
+      floonoc_mesh_rung3_two_hops_test \
+      floonoc_mesh_rung4_every_link_test \
+      floonoc_mesh_rung5_parallel_test \
+      "floonoc_mesh_passive_test:+ep0_stub" \
+      floonoc_mesh_smoke_test \
+      "floonoc_mesh_hotspot_test:+hs_mode=ring +hs_fill"
+    make run-negative-mesh
+    ;;
+  *) echo "usage: run_ladder.sh unit|router|mesh" >&2; exit 2 ;;
 esac

@@ -36,5 +36,6 @@ package floonoc_mesh_tb_pkg;
   `include "floonoc_mesh_negative_tests.sv"
   `include "floonoc_mesh_trace_test.sv"
   `include "floonoc_mesh_passive_test.sv"
+  `include "floonoc_mesh_ladder_tests.sv"
 
 endpackage : floonoc_mesh_tb_pkg

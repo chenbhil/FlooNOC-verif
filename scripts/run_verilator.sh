@@ -25,6 +25,7 @@
 #   run_verilator.sh run-neg-mesh <test> <re>
 #                                          - run a mesh negative test (expects a
 #                                            controlled FAIL matching <re>)
+#   run_verilator.sh run-mesh-test <test> [+plusargs] - run-mesh for one named test (ladder)
 #   run_verilator.sh cov-mesh              - mesh coverage report
 #
 # Mesh size / FIFO depth (all mesh targets): environment variables MESH_X,
@@ -487,6 +488,14 @@ case "${1:-}" in
       exit 1
     fi
     echo "[verilator] mesh run PASS (log: $RUN_LOG, coverage: ${COV_FILE:-$(mesh_cov_file "$MESH_RUN_TEST")})"
+    ;;
+
+  run-mesh-test)
+    # Ladder helper: run-mesh for the test named on the command line.
+    MESH_TEST="${2:?usage: run-mesh-test <test> [+plusargs]}"
+    export MESH_TEST
+    shift 2
+    exec "$0" run-mesh "$@"
     ;;
 
   run-neg-mesh)
