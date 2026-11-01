@@ -140,10 +140,10 @@ in the same timestep.
 | RM2 | Payload arrives unmodified across every hop | same | `write_mesh_out` R2 block (payload compare against the expectation filed from the endpoint monitor's input observation) | — | `cp_src_router` | **passing** |
 | RM3 | Handshake/backpressure at every Eject port | smoke (driver holds valid; ~20% random Eject stall) + hotspot `+hs_fill` (Eject-input backpressure) | accepted/delivered counted only on valid&&ready | `A_IN_VALID_STABLE`, `A_OUT_VALID_STABLE`, covers `C_IN/OUT_HANDSHAKE`, `C_IN/OUT_BACKPRESSURE`, per router | `cp_backpressure` | **passing**. `A_IN_VALID_STABLE` is vacuous in smoke and **live** in the hotspot fill runs; see below |
 | RM4 | Reset: every router's Eject output quiescent while reset asserted | reset phase of every run | — | `A_OUT_QUIET_IN_RESET` per router | — | **passing** |
-| RM5 | No loss / no duplication end to end across the mesh | same + drain phase + 200ns idle tail | `check_phase`: pending==0, accepted==delivered; `write_mesh_out`: error on empty expectation queue; malformed-header decode reported at the boundary | — | — | **passing** |
+| RM5 | No loss / no duplication end to end across the mesh | same + drain phase + 200ns idle tail | `check_phase`: pending==0, accepted==delivered; `write_mesh_out`: error on empty expectation queue; an ID outside the mesh (`id_in_mesh`) is reported on either side before any indexing | — | — | **passing** |
 | RM6 | Ordering per (src router, dst router) pair | directed 3-flit same-pair burst (phase C), plus whatever repeats the random phase draws | per-pair FIFO expectation queues, `pop_front` compare | — | — | **passing**, proven live by mutation |
 | RM7 | Hop-count distribution reaches the mesh diameter | directed diagonals guarantee a `MeshDiameter` case | — | — | `cp_hops` | **passing** |
-| RM8 | Path correctness at intermediate routers | same (every link is crossed in both directions by phase A) | `floonoc_mesh_link_monitor` observes every North/East/South/West output handshake through a read-only `floonoc_mesh_link_if`; `write_mesh_hop` requires each hop to leave in the direction `exp_out_port_at(router x, router y, hdr.dst_id)` predicts (`path violation` otherwise). `check_phase` completeness invariant: hops observed == Σ `exp_hops()` over accepted flits. A `valid` toward a boundary port (no neighbor, ready tied 0) is an immediate `LINKMON` error. TB-owned, so it still runs under `-D ASSERTS_OFF` | DUT's own `XYDirectionNotAllowed` / `NoLoopback` remain as a second, non-independent layer | `link_cg` (one bin per existing link) | **passing** (40 hops checked, 40 predicted, 0 violations) |
+| RM8 | Path correctness at intermediate routers | same (every link is crossed in both directions by phase A) | `floonoc_mesh_link_monitor` observes every North/East/South/West output handshake through a read-only `floonoc_mesh_link_if`; `write_mesh_hop` requires each hop to leave in the direction `xy_out_port(router x, router y, hdr.dst_id)` predicts (`path violation` otherwise). `check_phase` completeness invariant: hops observed == Σ `hops_between(src_id, dst_id)` over accepted flits. A `valid` toward a boundary port (no neighbor, ready tied 0) is an immediate `LINKMON` error. TB-owned, so it still runs under `-D ASSERTS_OFF` | DUT's own `XYDirectionNotAllowed` / `NoLoopback` remain as a second, non-independent layer | `link_cg` (one bin per existing link) | **passing** (40 hops checked, 40 predicted, 0 violations) |
 | RM10 | Contention at one output and backpressure propagation: several inputs competing for one Eject at once, FIFOs filling, backpressure travelling upstream hop by hop to the sources | `floonoc_mesh_hotspot_test` (`axis`/`ring`, `local`/`fill`) at 2x2..5x5 | all RM1/RM2/RM5/RM6/RM8 checks unchanged, plus the hotspot **simultaneity self-check** (every source's first flit hand-shakes in the same cycle) | `C_IN_BACKPRESSURE` at every source router in `fill` runs | `floonoc_mesh_hotspot_monitor`: per-input stall at T, all-live-inputs-stalled, inputs-requesting-at-eject. Also reports per-router Eject-input backpressure and an arbitration report. Fairness is a **measurement**, not a check (A8-M) | **passing** |
 | RM9 | Illegal destination (src == dst) | — | not re-tested at UVM level: `c_legal_route` makes it unconstructible, and the DUT's own `NoLoopback` assertion covers it | — | — | **out of scope** |
 | RM11 | What each active endpoint drove equals what its sequence intended (A8 on monitor-fed scoreboards) | every flit on every active port | `floonoc_stim_checker` in each `ep_<r>` | — | — | **passing** (NM6) |
@@ -198,7 +198,7 @@ wire-decoded `hdr.dst_id` and the physical Eject port the monitor observed —
 so it catches a real DUT misroute. It is not a check of the XY routing
 *model*: under XY routing the eject router is the destination by definition,
 so the expectation makes no prediction. The routing *model*
-(`exp_out_port_at`) is checked by RM8, one hop at a time.
+(`xy_out_port`) is checked by RM8, one hop at a time.
 
 **How RM8 checks the path.** The internal link signals live in our own
 wrapper, `floonoc_mesh_dut` (`dut_valid_out` / `dut_ready_out` /
@@ -206,10 +206,10 @@ wrapper, `floonoc_mesh_dut` (`dut_valid_out` / `dut_ready_out` /
 into a read-only `floonoc_mesh_link_if` by hierarchical reference. It never
 touches vendor RTL and never changes the wrapper's ports. The check is
 stateless: flits carry no ID, and none is needed, because "a flit for `dst`
-leaving router (x,y) must go the way `exp_out_port_at` says" depends only on
+leaving router (x,y) must go the way `xy_out_port` says" depends only on
 the header and the location. If every hop decision matches the model, the
 path equals `exp_path()` by induction, and the final Eject decision is RM1.
-The completeness invariant (Σ `exp_hops()` == hops observed, enforced once
+The completeness invariant (Σ `hops_between(src_id, dst_id)` == hops observed, enforced once
 the mesh has drained) catches a hop the monitor missed. The directed phase
 alone contributes 8×1 + 4×2 + 3×2 = 22 link hops; the smoke run totals 40.
 It replaced reliance on the DUT's own `XYDirectionNotAllowed` / `NoLoopback`

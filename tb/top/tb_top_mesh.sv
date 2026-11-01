@@ -1,7 +1,6 @@
 // -----------------------------------------------------------------------------
-// Top-level testbench: clock/reset generation, DUT (MeshX x MeshY mesh of
-// floo_router, 2x2 by default)
-// instance, one floonoc_port_if per router Eject port plus a read-only
+// Top-level testbench: clock/reset generation, the DUT instance (MeshX x MeshY
+// mesh of floo_router, 2x2 by default), one floonoc_port_if per router Eject port plus a read-only
 // all-routers tap (floonoc_mesh_if), config_db publication, run_test() and a global watchdog.
 //
 // Independent top-level: never compiled together with tb_top.sv (the

@@ -243,7 +243,7 @@ SP2 (mesh on the shared VIP) deviated from this design in the places below. Auth
 "Deviations from the spec" section of `docs/superpowers/plans/2026-10-31-sp2-mesh-on-shared-agent.md`.
 
 1. No `rand_mode(0)` on base coordinates: the mesh item randomizes `src_router`/`dst_router`, and `prepare()` derives the wire fields.
-2. Port labels: the VIP monitor takes an optional `port_name` (default `dir_name(port_idx)`), so the router bench is unchanged.
+2. Port labels: the VIP monitor takes an optional `port_name` (default `dir_name(port_idx)`), so router-bench behavior is unchanged (`convert2string` now prints only the observed side, so message text differs).
 3. `hdr_malformed` is not re-added to any item: the mesh scoreboard checks `id_in_mesh()` on both IDs before indexing.
 4. Mesh item unit checks run as mesh ladder rung 1, not in the unit ladder (the unit top uses the router config).
 5. Ready control by subclass: `floonoc_mesh_port_driver` overrides `ready_now()`, installed by an instance factory override at `ep_*.drv`.

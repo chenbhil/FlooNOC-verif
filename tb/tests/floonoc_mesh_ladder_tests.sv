@@ -2,8 +2,9 @@
 // Mesh ladder (tb_top_mesh). Each rung adds one shape over the rung below;
 // scripts/run_ladder.sh mesh runs them in order and stops at the first
 // failure. Rungs 6-8 are existing tests (passive smoke, smoke, hotspot
-// ring+fill), then NM1-NM6. Every rung sets exp_matched, so "passed with
-// fewer flits than intended" is a failure.
+// ring+fill), then NM1-NM6. Traffic rungs 2-7 set exp_matched, so "passed
+// with fewer flits than intended" is a failure. Rung 8 (hotspot) does not:
+// its pass rule is the smoke test default (n_matched > 0).
 // -----------------------------------------------------------------------------
 class floonoc_mesh_rung_base extends floonoc_mesh_smoke_test;
 
