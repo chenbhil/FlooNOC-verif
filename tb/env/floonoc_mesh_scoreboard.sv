@@ -22,7 +22,7 @@
 //                    decision matches the model, the path equals exp_path()
 //                    by induction; the final Eject decision is R1. Plus a
 //                    completeness invariant at check_phase: total observed
-//                    hops == sum of exp_hops() over accepted flits, which
+//                    hops == sum of hops_between(src_id, dst_id) over accepted flits, which
 //                    catches a hop the link monitor missed. TB-owned and
 //                    independent of the DUT's own XYDirectionNotAllowed /
 //                    NoLoopback assertions, so it still runs under
@@ -89,7 +89,7 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
   int unsigned n_mismatched;
   int unsigned n_hops;             // RM8: link hops observed
   int unsigned n_path_violations;  // RM8: hops that disagreed with the XY model
-  int unsigned exp_hop_sum;        // RM8: sum of exp_hops() over accepted flits
+  int unsigned exp_hop_sum;        // RM8: sum of hops_between(src_id, dst_id) over accepted flits
 
   // Latency metrics (a measurement, not a check): accept-to-deliver cycles
   // per matched flit, from the input monitor's accept_time (input handshake edge)
@@ -141,14 +141,6 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
     return truth;
   endfunction
 
-  // Input handshake accepted by the DUT -> predict the ejecting router.
-  //
-  // `t` is cloned before anything is stored or mutated. The driver already
-  // publishes a clone, so today `t` is ours alone — but uvm_analysis_port
-  // hands the SAME handle to every subscriber in connection order, so the
-  // moment a second subscriber is attached to sent_ap, whether it sees the
-  // true or the N1-corrupted payload would depend on connection order.
-  // One clone here removes that ordering dependency permanently.
   // Input handshake accepted by the DUT (an endpoint monitor's in_ap) ->
   // file an expectation under (source router, destination router).
   //
@@ -211,7 +203,6 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
     end
   endfunction
 
-  // Output handshake delivered by the DUT -> match oldest expectation
   // Output handshake delivered by the DUT -> match the oldest expectation.
   virtual function void write_mesh_out(floonoc_flit_item t);
     floonoc_flit_item exp;

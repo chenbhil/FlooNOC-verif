@@ -22,8 +22,8 @@ class floonoc_mesh_hop_item extends uvm_sequence_item;
     super.new(name);
   endfunction
 
-  // Hand-written, not field macros — same Verilator width-warning reason as
-  // floonoc_mesh_flit_item.
+  // Hand-written, not field macros: Verilator 5.052 + UVM 1800.2-2017 emit
+  // WIDTHEXPAND/WIDTHTRUNC warnings on every narrow field through the macro form.
   virtual function void do_copy(uvm_object rhs);
     floonoc_mesh_hop_item rhs_;
     if (!$cast(rhs_, rhs)) begin

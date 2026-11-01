@@ -41,8 +41,6 @@ class floonoc_mesh_smoke_seq extends uvm_sequence;
   endfunction
 
   // Send one prepared item on its source router's sequencer, blocking until
-  // the input handshake.
-  // Send one prepared item on its source router's sequencer, blocking until
   // the input handshake. A passive port has no sequencer (null).
   task send_item(floonoc_mesh_flit_item item);
     floonoc_port_send_seq s;
