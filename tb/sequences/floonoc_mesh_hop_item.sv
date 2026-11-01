@@ -6,7 +6,7 @@
 //
 // Carries no flit identity on purpose: flits have no ID field, and the
 // per-hop check is stateless — "a flit for dst leaving (x,y) must go the way
-// exp_out_port_at says" needs only the header and the location.
+// xy_out_port says" needs only the header and the location.
 // -----------------------------------------------------------------------------
 class floonoc_mesh_hop_item extends uvm_sequence_item;
 

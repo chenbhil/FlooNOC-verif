@@ -160,7 +160,7 @@ class floonoc_mesh_flit_item extends uvm_sequence_item;
   // coverage, and by the scoreboard's RM8 completeness invariant (sum over
   // accepted flits == hops observed by floonoc_mesh_link_monitor). The
   // intermediate hops themselves are checked one by one against
-  // exp_out_port_at() in floonoc_mesh_scoreboard::write_mesh_hop.
+  // xy_out_port() in floonoc_mesh_scoreboard::write_mesh_hop.
   function int unsigned exp_hops();
     int unsigned path[$];
     exp_path(router_x(src_router), router_y(src_router), dst_id(), path);

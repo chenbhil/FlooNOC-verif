@@ -50,7 +50,8 @@
 // the assertion-coverage percentage look better.
 // -----------------------------------------------------------------------------
 module floonoc_mesh_router_sva
-  import floo_tb_mesh_types_pkg::*;
+  import floo_tb_common_pkg::*;
+  import floo_tb_mesh_pkg::*;
 (
   input logic                   clk,
   input logic                   rst_n,

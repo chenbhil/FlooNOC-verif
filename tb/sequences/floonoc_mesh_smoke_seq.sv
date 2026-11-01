@@ -18,7 +18,7 @@
 //   than by whatever the random phase happens to draw.
 // Random phase: constrained-random legal flits (src != dst).
 //
-// Generated from floo_tb_mesh_types_pkg's topology helpers rather than from
+// Generated from floo_tb_mesh_pkg's topology helpers rather than from
 // a literal table, so a larger mesh needs no change here. The illegal
 // src == dst case is deliberately NOT tested: c_legal_route makes it
 // unconstructible, and Phase 1's RTL-level smoke check already confirmed the
@@ -86,7 +86,7 @@ class floonoc_mesh_smoke_seq extends uvm_sequence;
     for (int unsigned r = 0; r < NumRouters; r++) begin
       for (int unsigned d = 0; d < 4; d++) begin
         // Explicitly qualified: the direction enum lives in floo_pkg, and
-        // floo_tb_mesh_types_pkg imports it without re-exporting, so the
+        // floo_tb_mesh_pkg imports it without re-exporting, so the
         // type name is not visible here through that package alone.
         floo_pkg::route_direction_e dir = floo_pkg::route_direction_e'(d);
         if (!has_neighbor(r, dir)) continue;

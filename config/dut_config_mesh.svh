@@ -8,13 +8,15 @@
 `ifndef FLOO_VERIF_DUT_CONFIG_MESH_SVH_
 `define FLOO_VERIF_DUT_CONFIG_MESH_SVH_
 
-// Every macro below is deliberately in the FLOO_VERIF_MESH_* namespace.
-// dut_config.svh (the single-router bench) defines FLOO_VERIF_NUM_PORTS,
-// FLOO_VERIF_X_BITS etc. with DIFFERENT values, under a different include
-// guard, and config/verilator.f puts +incdir+config on every build — so
-// identical names here would silently redefine each other in include order
-// if the two benches ever met in one compile unit. Distinct names make that
-// impossible instead of merely unlikely.
+// Two layers of names. The FLOO_VERIF_MESH_* macros below are this bench's
+// INPUTS: they size the mesh, and +define+ overrides (MESH_X/MESH_Y in
+// scripts/run_verilator.sh) set them. At the end of this file they are mapped
+// onto the bench-neutral names (FLOO_VERIF_NUM_PORTS, _FLIT_DATA_W, _X_BITS,
+// _Y_BITS, _PORT_ID_BITS) that floo_tb_common_pkg reads; config/dut_config.svh
+// defines the same neutral names for the router bench. The two benches never
+// share a compile (separate source lists in scripts/run_verilator.sh). If both
+// headers ever met in one compile, the duplicate neutral names would be a macro
+// redefinition, reported by the compiler, not a silent mix.
 
 // Every value below is a DEFAULT: each macro is wrapped in `ifndef, so a
 // +define+FLOO_VERIF_MESH_<NAME>=<value> on the Verilator command line
@@ -50,7 +52,7 @@
 
 // Coordinate bit widths, DERIVED from the dimensions by default:
 // $clog2(dim), at least 1 bit (1 at 2x2, as before; 2 at 3x3/4x4; 3 at 5x5).
-// Still overridable by hand; floo_tb_mesh_types_pkg's elaboration-time
+// Still overridable by hand; floo_tb_mesh_pkg's elaboration-time
 // MeshCoordWidthGuard rejects a width that cannot represent the mesh.
 `ifndef FLOO_VERIF_MESH_X_BITS
 `define FLOO_VERIF_MESH_X_BITS ((`FLOO_VERIF_MESH_X > 1) ? $clog2(`FLOO_VERIF_MESH_X) : 1)
@@ -70,5 +72,12 @@
 `ifndef FLOO_VERIF_MESH_OUT_FIFO_DEPTH
 `define FLOO_VERIF_MESH_OUT_FIFO_DEPTH 2
 `endif
+
+// Bench-neutral names read by floo_tb_common_pkg (see the note at the top).
+`define FLOO_VERIF_NUM_PORTS    `FLOO_VERIF_MESH_NUM_PORTS
+`define FLOO_VERIF_FLIT_DATA_W  `FLOO_VERIF_MESH_FLIT_DATA_W
+`define FLOO_VERIF_X_BITS       `FLOO_VERIF_MESH_X_BITS
+`define FLOO_VERIF_Y_BITS       `FLOO_VERIF_MESH_Y_BITS
+`define FLOO_VERIF_PORT_ID_BITS `FLOO_VERIF_MESH_PORT_ID_BITS
 
 `endif // FLOO_VERIF_DUT_CONFIG_MESH_SVH_

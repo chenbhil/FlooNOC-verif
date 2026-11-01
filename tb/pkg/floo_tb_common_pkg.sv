@@ -4,8 +4,9 @@
 // routing reference model.
 //
 // Values come from the FLOO_VERIF_* config macros, which the BENCH defines
-// before this file is compiled (the router bench lists config/dut_config.svh
-// first in its source list). The benches never share a compile (KI-6), so one
+// before this file is compiled: each bench lists its own config header first
+// (config/dut_config.svh for the router, config/dut_config_mesh.svh for the
+// mesh). The benches never share a compile (KI-6), so one
 // package with different values per build is safe. An undefined macro is a
 // loud compile error, never a silent default.
 // -----------------------------------------------------------------------------

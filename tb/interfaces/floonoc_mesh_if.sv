@@ -6,13 +6,14 @@
 // Eject port of each router is an external endpoint.
 //
 // One instance covers the whole mesh: signals are indexed by router number
-// (row-major, see floo_tb_mesh_types_pkg::router_idx), not duplicated per
+// (row-major, see floo_tb_mesh_pkg::router_idx), not duplicated per
 // router, so the UVM driver/monitor address "which router's Eject port"
 // with a single index the same way the single-router bench addresses N
 // input/output ports.
 // -----------------------------------------------------------------------------
 interface floonoc_mesh_if
-  import floo_tb_mesh_types_pkg::*;
+  import floo_tb_common_pkg::*;
+  import floo_tb_mesh_pkg::*;
 (
   input logic clk,
   input logic rst_n

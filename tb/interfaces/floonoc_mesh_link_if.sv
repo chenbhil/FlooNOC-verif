@@ -14,7 +14,8 @@
 // neighbor's input ready on a connected link, tied 0 at a mesh boundary.
 // -----------------------------------------------------------------------------
 interface floonoc_mesh_link_if
-  import floo_tb_mesh_types_pkg::*;
+  import floo_tb_common_pkg::*;
+  import floo_tb_mesh_pkg::*;
 (
   input logic clk,
   input logic rst_n

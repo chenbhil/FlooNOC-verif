@@ -2,7 +2,7 @@
 // The mesh DUT proper: an MeshX x MeshY array of floo_router instances with
 // their North/East/South/West ports wired to each other (or tied off at a
 // boundary), exposing only the per-router Eject port as a flat, TB-facing
-// bus indexed by router number (row-major, see floo_tb_mesh_types_pkg).
+// bus indexed by router number (row-major, see floo_tb_mesh_pkg).
 //
 // Extracted out of tb_top_mesh so the mesh can be elaborated and linted with
 // no testbench and no UVM attached (tb/top/lint_wrapper_mesh.sv), and so
@@ -18,7 +18,8 @@
 // -----------------------------------------------------------------------------
 module floonoc_mesh_dut
   import floo_pkg::*;
-  import floo_tb_mesh_types_pkg::*;
+  import floo_tb_common_pkg::*;
+  import floo_tb_mesh_pkg::*;
 (
   input  logic                   clk_i,
   input  logic                   rst_ni,

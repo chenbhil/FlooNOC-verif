@@ -20,7 +20,8 @@
 package floonoc_mesh_uvm_pkg;
 
   import uvm_pkg::*;
-  import floo_tb_mesh_types_pkg::*;
+  import floo_tb_common_pkg::*;
+  import floo_tb_mesh_pkg::*;
 
   `include "floonoc_mesh_flit_item.sv"
   `include "floonoc_mesh_hop_item.sv"

@@ -88,7 +88,9 @@ UNIT_OBJ="$BUILD/obj_dir_unit"
 # the types package and the interface it uses, and precede the top that
 # imports it, and the SVA module must precede the top that instantiates it.
 TB_MESH_SOURCES=(
-  tb/pkg/floo_tb_mesh_types_pkg.sv
+  config/dut_config_mesh.svh
+  tb/pkg/floo_tb_common_pkg.sv
+  tb/pkg/floo_tb_mesh_pkg.sv
   tb/interfaces/floonoc_mesh_if.sv
   tb/interfaces/floonoc_mesh_link_if.sv
   tb/top/floonoc_mesh_dut.sv
@@ -414,7 +416,9 @@ case "${1:-}" in
         +incdir+config \
         ${MESH_DEFINES[@]+"${MESH_DEFINES[@]}"} \
         -f "$BUILD/sources.f" \
-        tb/pkg/floo_tb_mesh_types_pkg.sv \
+        config/dut_config_mesh.svh \
+        tb/pkg/floo_tb_common_pkg.sv \
+        tb/pkg/floo_tb_mesh_pkg.sv \
         tb/top/floonoc_mesh_dut.sv \
         tb/top/lint_wrapper_mesh.sv \
         --top-module lint_wrapper_mesh
@@ -439,7 +443,9 @@ case "${1:-}" in
         -f "$BUILD/sources.f" \
         +incdir+"$UVM_HOME/src" \
         "$UVM_HOME/src/uvm_pkg.sv" \
-        tb/pkg/floo_tb_mesh_types_pkg.sv \
+        config/dut_config_mesh.svh \
+        tb/pkg/floo_tb_common_pkg.sv \
+        tb/pkg/floo_tb_mesh_pkg.sv \
         tb/interfaces/floonoc_mesh_if.sv \
         tb/interfaces/floonoc_mesh_link_if.sv \
         tb/pkg/floonoc_mesh_uvm_pkg.sv \

@@ -29,13 +29,14 @@ module tb_top_mesh;
 
   import uvm_pkg::*;
   import floo_pkg::*;
-  import floo_tb_mesh_types_pkg::*;
+  import floo_tb_common_pkg::*;
+  import floo_tb_mesh_pkg::*;
   import floonoc_mesh_uvm_pkg::*;
   // Deliberately no `import floonoc_uvm_pkg::*` (or floo_tb_types_pkg) here.
   // The macro-collision mechanism that used to be the reason is gone — the
   // mesh config macros are FLOO_VERIF_MESH_*-namespaced since Task 2 and
   // collide with nothing — but the caution still holds for a different
-  // reason: floo_tb_types_pkg and floo_tb_mesh_types_pkg export the same
+  // reason: floo_tb_types_pkg and floo_tb_common_pkg export the same
   // symbol names (NumPorts, flit_t, hdr_t, dir_name, ...), so wildcard-
   // importing both into one scope is a compile-time ambiguity error on the
   // first unqualified use. Loud and immediate rather than silent, but still

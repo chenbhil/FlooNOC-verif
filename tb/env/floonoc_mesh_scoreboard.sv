@@ -17,7 +17,7 @@
 //  RM8 XY path     — every router-to-router hop (valid && ready on a
 //                    North/East/South/West output, observed by
 //                    floonoc_mesh_link_monitor) leaves in the direction
-//                    exp_out_port_at(router x, router y, hdr.dst_id) predicts.
+//                    xy_out_port(router x, router y, hdr.dst_id) predicts.
 //                    Stateless: no flit identity is needed. If every hop
 //                    decision matches the model, the path equals exp_path()
 //                    by induction; the final Eject decision is R1. Plus a
@@ -189,7 +189,7 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
   // it left on with the XY model's one-hop decision at that router.
   virtual function void write_mesh_hop(floonoc_mesh_hop_item h);
     floo_pkg::route_direction_e exp_dir;
-    exp_dir = exp_out_port_at(router_x(h.router), router_y(h.router), h.dst_id);
+    exp_dir = xy_out_port(router_x(h.router), router_y(h.router), h.dst_id);
     if (int'(n_hops) == corrupt_hop_idx) begin
       exp_dir = floo_pkg::route_direction_e'((32'(exp_dir) + 1) % 4);
       `uvm_info("SB_NEG", $sformatf("injected wrong XY-model direction (%s) on observed hop #%0d",
