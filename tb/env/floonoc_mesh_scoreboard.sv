@@ -106,6 +106,10 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
   // (0-based over hops, compared before n_hops++). The DUT is untouched.
   int corrupt_hop_idx     = -1;
 
+  // Trace gate (floonoc_mesh_trace_test only): one [TRACE] line per matched
+  // flit, integers only, so the text survives the item-class change in SP2.
+  bit trace_en = 1'b0;
+
   function new(string name, uvm_component parent);
     super.new(name, parent);
     in_imp  = new("in_imp", this);
@@ -118,6 +122,7 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
     void'(uvm_config_db#(int)::get(this, "", "corrupt_payload_idx", corrupt_payload_idx));
     void'(uvm_config_db#(int)::get(this, "", "corrupt_route_idx", corrupt_route_idx));
     void'(uvm_config_db#(int)::get(this, "", "corrupt_hop_idx", corrupt_hop_idx));
+    void'(uvm_config_db#(bit)::get(this, "", "trace_en", trace_en));
   endfunction
 
   // N2 helper: pick a router that is neither the true destination nor the
@@ -271,6 +276,10 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
     end
 
     n_matched++;
+    if (trace_en) begin
+      `uvm_info("TRACE", $sformatf("t=%0t src=R%0d dst=R%0d out=R%0d acc=%0t payload=0x%016h",
+                t.obs_time, t.src_router, t.dst_router, t.out_router, exp.accept_time, t.payload), UVM_LOW)
+    end
     record_latency(exp, t);
   endfunction
 
