@@ -89,7 +89,7 @@ run-negative:
 lint-mesh: build/sources.f
 	./scripts/run_verilator.sh lint-mesh
 
-# Fast compile-check of the mesh UVM classes (floonoc_mesh_uvm_pkg) against
+# Fast compile-check of the mesh UVM classes (floonoc_mesh_tb_pkg) against
 # uvm_pkg, with no top-level elaboration and no C++ build. build-mesh now
 # compiles the same package for real; this stays as the seconds-not-minutes
 # check while iterating on the classes. Details in the case body in

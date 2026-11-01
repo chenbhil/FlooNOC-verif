@@ -10,7 +10,7 @@
 // coverpoints referencing enclosing class members are unsupported in this
 // simulator version (COVERIGN) — see docs/compatibility.md.
 // -----------------------------------------------------------------------------
-class floonoc_mesh_cov extends uvm_subscriber #(floonoc_mesh_flit_item);
+class floonoc_mesh_cov extends uvm_subscriber #(floonoc_flit_item);
 
   `uvm_component_utils(floonoc_mesh_cov)
 
@@ -54,8 +54,12 @@ class floonoc_mesh_cov extends uvm_subscriber #(floonoc_mesh_flit_item);
     flit_cg = new();
   endfunction
 
-  virtual function void write(floonoc_mesh_flit_item t);
-    flit_cg.sample(t.src_router, t.out_router, t.exp_hops(), t.backpressured);
+  // Observed items are base items: router indices come from the wire IDs.
+  // An ID outside the mesh is the scoreboard's error to report; it is not
+  // sampled (it would land outside every bin).
+  virtual function void write(floonoc_flit_item t);
+    if (!id_in_mesh(t.src_id) || !id_in_mesh(t.dst_id)) return;
+    flit_cg.sample(router_of(t.src_id), t.out_port, hops_between(t.src_id, t.dst_id), t.backpressured);
     n_sampled++;
   endfunction
 

@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // Mesh smoke sequence — a VIRTUAL sequence (run on floonoc_mesh_vsequencer).
 //
-// Each flit is sent as a one-item floonoc_mesh_send_seq on the sequencer of
+// Each flit is sent as a one-item floonoc_port_send_seq on the sequencer of
 // its own src_router, and each send blocks until the driver has seen the
 // input handshake — so the stimulus is exactly as serial, and in exactly the
 // same order, as when one driver served every router. NM1/NM2 index accepted
@@ -42,9 +42,14 @@ class floonoc_mesh_smoke_seq extends uvm_sequence;
 
   // Send one prepared item on its source router's sequencer, blocking until
   // the input handshake.
+  // Send one prepared item on its source router's sequencer, blocking until
+  // the input handshake. A passive port has no sequencer (null).
   task send_item(floonoc_mesh_flit_item item);
-    floonoc_mesh_send_seq s;
-    s = floonoc_mesh_send_seq::type_id::create($sformatf("send_%0d", n_sent));
+    floonoc_port_send_seq s;
+    if (p_sequencer.sqr[item.src_router] == null) begin
+      `uvm_fatal("SEQ", $sformatf("router %0d is passive in this env; it cannot inject", item.src_router))
+    end
+    s = floonoc_port_send_seq::type_id::create($sformatf("send_%0d", n_sent));
     s.items.push_back(item);
     s.start(p_sequencer.sqr[item.src_router], this);
   endtask

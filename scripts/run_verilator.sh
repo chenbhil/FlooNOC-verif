@@ -91,11 +91,13 @@ TB_MESH_SOURCES=(
   config/dut_config_mesh.svh
   tb/pkg/floo_tb_common_pkg.sv
   tb/pkg/floo_tb_mesh_pkg.sv
+  tb/interfaces/floonoc_port_if.sv
   tb/interfaces/floonoc_mesh_if.sv
   tb/interfaces/floonoc_mesh_link_if.sv
   tb/top/floonoc_mesh_dut.sv
   tb/assertions/floonoc_mesh_router_sva.sv
-  tb/pkg/floonoc_mesh_uvm_pkg.sv
+  tb/vip/floonoc_vip_pkg.sv
+  tb/pkg/floonoc_mesh_tb_pkg.sv
   tb/top/tb_top_mesh.sv
 )
 
@@ -446,13 +448,15 @@ case "${1:-}" in
         config/dut_config_mesh.svh \
         tb/pkg/floo_tb_common_pkg.sv \
         tb/pkg/floo_tb_mesh_pkg.sv \
+        tb/interfaces/floonoc_port_if.sv \
         tb/interfaces/floonoc_mesh_if.sv \
         tb/interfaces/floonoc_mesh_link_if.sv \
-        tb/pkg/floonoc_mesh_uvm_pkg.sv \
+        tb/vip/floonoc_vip_pkg.sv \
+        tb/pkg/floonoc_mesh_tb_pkg.sv \
         tb/top/floonoc_mesh_dut.sv \
         tb/top/lint_wrapper_mesh.sv \
         --top-module lint_wrapper_mesh
-    echo "[verilator] mesh UVM lint PASS: floonoc_mesh_uvm_pkg (incl. floonoc_mesh_flit_item)"
+    echo "[verilator] mesh UVM lint PASS: floonoc_mesh_tb_pkg (on floonoc_vip_pkg)"
     echo "            compiles clean against uvm_pkg (log: logs/lint_mesh_uvm$MESH_TAG.log)"
     ;;
 

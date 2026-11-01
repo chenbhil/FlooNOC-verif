@@ -12,7 +12,7 @@
 //                             forward-progress watchdog timeout, with no
 //                             hint of where the flit went.
 //
-// Sampling is pre-edge at posedge, same discipline as floonoc_mesh_monitor.
+// Sampling is pre-edge at posedge, same discipline as the shared floonoc_port_monitor.
 // -----------------------------------------------------------------------------
 class floonoc_mesh_link_monitor extends uvm_monitor;
 

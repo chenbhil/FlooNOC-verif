@@ -94,7 +94,7 @@ class floonoc_mesh_hotspot_seq extends uvm_sequence;
   endfunction
 
   virtual task body();
-    floonoc_mesh_send_seq     s[$];
+    floonoc_port_send_seq     s[$];
     floonoc_mesh_flit_item    item;
     bit                       ports[4];
     int unsigned              n_ports = 0;
@@ -116,7 +116,10 @@ class floonoc_mesh_hotspot_seq extends uvm_sequence;
       (n_ports < 4) ? string'(" (four-way contention needs >= 3x3 and an interior T)") : string'("")), UVM_LOW)
 
     foreach (sources[i]) begin
-      s.push_back(floonoc_mesh_send_seq::type_id::create($sformatf("hs_src_%0d", sources[i])));
+      if (p_sequencer.sqr[sources[i]] == null) begin
+        `uvm_fatal("HOTSPOT", $sformatf("source router %0d is passive in this env; it cannot inject", sources[i]))
+      end
+      s.push_back(floonoc_port_send_seq::type_id::create($sformatf("hs_src_%0d", sources[i])));
       for (int j = 0; j < k; j++) begin
         item = floonoc_mesh_flit_item::type_id::create($sformatf("hs_%0d_%0d", sources[i], j));
         item.src_router = sources[i];

@@ -42,7 +42,7 @@ class floonoc_mesh_hotspot_monitor extends uvm_component;
   virtual floonoc_mesh_link_if lif;
   floonoc_mesh_ready_ctrl      ready_ctrl;
 
-  uvm_analysis_imp_mesh_hs_in #(floonoc_mesh_flit_item, floonoc_mesh_hotspot_monitor) in_imp;
+  uvm_analysis_imp_mesh_hs_in #(floonoc_flit_item, floonoc_mesh_hotspot_monitor) in_imp;
 
   int unsigned target;
   int unsigned n_live;                 // T's inputs that have a neighbor
@@ -93,8 +93,8 @@ class floonoc_mesh_hotspot_monitor extends uvm_component;
     if (t < 0 || t >= int'(NumRouters))
       `uvm_fatal("HSMON", $sformatf("hotspot_target %0d outside a %0d-router mesh", t, NumRouters))
     target = unsigned'(t);
-    if (!uvm_config_db#(virtual floonoc_mesh_if)::get(this, "", "vif", vif))
-      `uvm_fatal("HSMON", "vif not found in config_db")
+    if (!uvm_config_db#(virtual floonoc_mesh_if)::get(this, "", "mesh_vif", vif))
+      `uvm_fatal("HSMON", "mesh_vif not found in config_db")
     if (!uvm_config_db#(virtual floonoc_mesh_link_if)::get(this, "", "link_vif", lif))
       `uvm_fatal("HSMON", "link_vif not found in config_db")
     if (!uvm_config_db#(floonoc_mesh_ready_ctrl)::get(this, "", "ready_ctrl", ready_ctrl))
@@ -106,8 +106,8 @@ class floonoc_mesh_hotspot_monitor extends uvm_component;
     end
   endfunction
 
-  virtual function void write_mesh_hs_in(floonoc_mesh_flit_item t);
-    if (t.backpressured && t.src_router < NumRouters) in_bp_handshakes[t.src_router]++;
+  virtual function void write_mesh_hs_in(floonoc_flit_item t);
+    if (t.backpressured && id_in_mesh(t.src_id)) in_bp_handshakes[router_of(t.src_id)]++;
   endfunction
 
   virtual task run_phase(uvm_phase phase);

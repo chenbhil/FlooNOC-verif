@@ -17,7 +17,7 @@ class floonoc_mesh_trace_test extends floonoc_mesh_smoke_test;
   virtual function void build_phase(uvm_phase phase);
     super.build_phase(phase);
     uvm_config_db#(bit)::set(this, "env.sb", "trace_en", 1'b1);
-    uvm_config_db#(int)::set(this, "env.agent.drv_*", "ready_pct", 100);
+    uvm_config_db#(int)::set(this, "env.ep_*.drv", "ready_pct", 100);
   endfunction
 
   virtual task run_stimulus();

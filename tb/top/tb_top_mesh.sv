@@ -1,14 +1,12 @@
 // -----------------------------------------------------------------------------
 // Top-level testbench: clock/reset generation, DUT (2x2 mesh of floo_router)
-// instance, purpose-built interface, config_db publication of the virtual
-// interface, run_test() and a global watchdog.
+// instance, one floonoc_port_if per router Eject port plus a read-only
+// all-routers tap (floonoc_mesh_if), config_db publication, run_test() and a global watchdog.
 //
-// New, independent top-level — does not touch tb_top.sv (the single-router
-// bench) or anything it depends on (floo_tb_types_pkg, dut_config.svh,
-// floonoc_router_if, floonoc_router_sva all stay single-router-only; this
-// file uses their mesh-scoped counterparts exclusively). The two benches
-// are never compiled into the same Verilator invocation either — see
-// TB_SOURCES vs TB_MESH_SOURCES in scripts/run_verilator.sh.
+// Independent top-level: never compiled together with tb_top.sv (the
+// single-router bench); see TB_SOURCES vs TB_MESH_SOURCES in
+// scripts/run_verilator.sh. Both benches use the shared VIP
+// (floonoc_vip_pkg) on their own build of floo_tb_common_pkg.
 //
 // Wiring: every router uses the same 5-port floo_router as the single-router
 // bench (NumRoutes=NumInput=NumOutput=5, ports [North,East,South,West,Eject]
@@ -31,16 +29,9 @@ module tb_top_mesh;
   import floo_pkg::*;
   import floo_tb_common_pkg::*;
   import floo_tb_mesh_pkg::*;
-  import floonoc_mesh_uvm_pkg::*;
-  // Deliberately no `import floonoc_uvm_pkg::*` (or floo_tb_types_pkg) here.
-  // The macro-collision mechanism that used to be the reason is gone — the
-  // mesh config macros are FLOO_VERIF_MESH_*-namespaced since Task 2 and
-  // collide with nothing — but the caution still holds for a different
-  // reason: floo_tb_types_pkg and floo_tb_common_pkg export the same
-  // symbol names (NumPorts, flit_t, hdr_t, dir_name, ...), so wildcard-
-  // importing both into one scope is a compile-time ambiguity error on the
-  // first unqualified use. Loud and immediate rather than silent, but still
-  // not something to do.
+  import floonoc_mesh_tb_pkg::*;
+  // Never import the router bench's packages here: both benches build
+  // floo_tb_common_pkg from their own config header and never share a compile.
 
   // ---------------------------------------------------------------------------
   // Clock / reset
@@ -62,32 +53,49 @@ module tb_top_mesh;
   end
 
   // ---------------------------------------------------------------------------
-  // Interface (Eject ports only) + mesh DUT
+  // Endpoint ports + mesh DUT
   //
-  // The mesh RTL itself lives in tb/top/floonoc_mesh_dut.sv so it can be
-  // linted with no TB attached (make lint-mesh). Local nets sit between the
-  // DUT's outputs and the interface variables, matching tb_top.sv's
-  // gen_if_map pattern.
+  // One floonoc_port_if per router Eject port (pif[r]); endpoint agent
+  // env.ep_<r> drives or observes exactly one. floonoc_mesh_if (rif) stays as
+  // a READ-ONLY all-routers tap (SVA, hotspot monitor, virtual sequencer clock
+  // waits): every field is a continuous assign from the nets below. The mesh
+  // RTL lives in tb/top/floonoc_mesh_dut.sv so it can be linted with no TB.
   // ---------------------------------------------------------------------------
   floonoc_mesh_if rif (.clk(clk), .rst_n(rst_n));
+  floonoc_port_if pif [NumRouters] (.clk(clk), .rst_n(rst_n));
 
-  logic  [NumRouters-1:0] mesh_ready_in;
-  logic  [NumRouters-1:0] mesh_valid_out;
-  flit_t [NumRouters-1:0] mesh_data_out;
+  logic  [NumRouters-1:0] mesh_valid_in, mesh_ready_in, mesh_valid_out, mesh_ready_out;
+  flit_t [NumRouters-1:0] mesh_data_in, mesh_data_out;
+
+  for (genvar r = 0; r < NumRouters; r++) begin : gen_ep
+    assign mesh_valid_in[r]  = pif[r].valid_in;
+    assign mesh_data_in[r]   = pif[r].data_in;
+    assign mesh_ready_out[r] = pif[r].ready_out;
+    assign pif[r].ready_in   = mesh_ready_in[r];
+    assign pif[r].valid_out  = mesh_valid_out[r];
+    assign pif[r].data_out   = mesh_data_out[r];
+    // Time-0 initial, no delay before the set: it runs before UVM's build
+    // phase. Exact "ep_<r>.*" path: "ep_1*" would also match ep_10..ep_19.
+    initial uvm_config_db#(virtual floonoc_port_if)::set(
+        null, $sformatf("uvm_test_top.env.ep_%0d.*", r), "port_vif", pif[r]);
+  end
 
   floonoc_mesh_dut i_mesh (
-    .clk_i   ( clk              ),
-    .rst_ni  ( rst_n            ),
-    .valid_i ( rif.valid_in     ),
-    .ready_o ( mesh_ready_in    ),
-    .data_i  ( rif.data_in      ),
-    .valid_o ( mesh_valid_out   ),
-    .ready_i ( rif.ready_out    ),
-    .data_o  ( mesh_data_out    )
+    .clk_i   ( clk            ),
+    .rst_ni  ( rst_n          ),
+    .valid_i ( mesh_valid_in  ),
+    .ready_o ( mesh_ready_in  ),
+    .data_i  ( mesh_data_in   ),
+    .valid_o ( mesh_valid_out ),
+    .ready_i ( mesh_ready_out ),
+    .data_o  ( mesh_data_out  )
   );
 
+  assign rif.valid_in  = mesh_valid_in;
   assign rif.ready_in  = mesh_ready_in;
+  assign rif.data_in   = mesh_data_in;
   assign rif.valid_out = mesh_valid_out;
+  assign rif.ready_out = mesh_ready_out;
   assign rif.data_out  = mesh_data_out;
 
   // ---------------------------------------------------------------------------
@@ -134,7 +142,7 @@ module tb_top_mesh;
   // both mesh diagonals, with a scoreboard behind it.)
   // ---------------------------------------------------------------------------
   initial begin
-    uvm_config_db#(virtual floonoc_mesh_if)::set(null, "*", "vif", rif);
+    uvm_config_db#(virtual floonoc_mesh_if)::set(null, "*", "mesh_vif", rif);
     uvm_config_db#(virtual floonoc_mesh_link_if)::set(null, "*", "link_vif", lif);
     run_test();
   end
