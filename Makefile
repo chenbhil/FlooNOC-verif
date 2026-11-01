@@ -48,7 +48,7 @@ export MESH_TEST := $(TEST)
 endif
 PLUSARGS ?=
 
-.PHONY: ladder-unit ladder-router all setup sources lint build build-vcd run run-negative waves waves-vcd cov clean doctor lint-mesh lint-mesh-uvm build-mesh run-mesh run-negative-mesh cov-mesh
+.PHONY: ladder-unit ladder-router all setup sources lint build build-vcd run run-negative waves waves-vcd cov clean doctor lint-mesh lint-mesh-uvm build-mesh run-mesh run-negative-mesh run-passive-mesh cov-mesh
 
 all: build
 
@@ -121,6 +121,10 @@ run-negative-mesh:
 	./scripts/run_verilator.sh run-neg-mesh floonoc_mesh_neg_simul_test   'simultaneity violated: source R[0-9]+'
 	./scripts/run_verilator.sh run-neg-mesh floonoc_mesh_neg_encode_test  'stimulus mismatch at port 0' 'matched=[0-9]+ mismatched=0 pending=0'
 	@echo "[run-negative-mesh] all 6 fault injections were caught — mesh checkers are effective"
+
+# Passive-port smoke: env.ep_0 passive, router 0 driven by the tb_top_mesh stub.
+run-passive-mesh:
+	$(MAKE) run-mesh TEST=floonoc_mesh_passive_test PLUSARGS=+ep0_stub
 
 waves:
 	./scripts/run_verilator.sh waves

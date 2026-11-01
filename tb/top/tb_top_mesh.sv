@@ -80,6 +80,41 @@ module tb_top_mesh;
         null, $sformatf("uvm_test_top.env.ep_%0d.*", r), "port_vif", pif[r]);
   end
 
+  // ---------------------------------------------------------------------------
+  // +ep0_stub: a wire-level stand-in for a real NI on router 0's Eject port,
+  // only for floonoc_mesh_passive_test (which makes env.ep_0 passive, so no
+  // UVM driver writes these pins). Sends one flit from R0 to every other
+  // router back to back, holding valid/data until ready, and is an always-
+  // ready sink. valid_in is set once per flit at the top of the loop and
+  // cleared once after it: the same shape as tb_top's eject stub, which stays
+  // clear of KI-11 (two NBAs to one variable across a loop back-edge).
+  // ---------------------------------------------------------------------------
+  initial begin : ep0_stub
+    floonoc_mesh_flit_item it;
+    if ($test$plusargs("ep0_stub")) begin
+      string tn;
+      if (!$value$plusargs("UVM_TESTNAME=%s", tn) || tn != "floonoc_mesh_passive_test") begin
+        $fatal(1, "+ep0_stub drives router 0's Eject pins and is only valid with +UVM_TESTNAME=floonoc_mesh_passive_test (got '%s')", tn);
+      end
+      pif[0].valid_in  = 1'b0;
+      pif[0].data_in   = '0;
+      pif[0].ready_out = 1'b1;
+      wait (rst_n === 1'b1);
+      @(posedge clk);
+      for (int unsigned d = 1; d < NumRouters; d++) begin
+        it = new($sformatf("stub_%0d", d));
+        it.src_router = 0;
+        it.dst_router = d;
+        it.payload    = payload_t'(64'h5700_0000_0000_0000 + 64'(d));
+        it.prepare();
+        pif[0].valid_in <= 1'b1;
+        pif[0].data_in  <= it.as_flit();
+        do @(posedge clk); while (!(pif[0].valid_in === 1'b1 && pif[0].ready_in === 1'b1));
+      end
+      pif[0].valid_in <= 1'b0;
+    end
+  end
+
   floonoc_mesh_dut i_mesh (
     .clk_i   ( clk            ),
     .rst_ni  ( rst_n          ),
