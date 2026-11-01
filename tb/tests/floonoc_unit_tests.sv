@@ -136,12 +136,13 @@ class floonoc_unit_item_copy_test extends floonoc_unit_test_base;
     a.dst_id = '{x: 2'd3, y: 2'd0, port_id: 1'b0};
     a.payload = payload_t'(64'h1111_2222_3333_4444);
     a.in_port = 3; a.out_port = 1; a.is_output_obs = 1; a.backpressured = 1;
-    a.accept_time = 120; a.obs_time = 170;
+    a.accept_time = 120; a.obs_time = 170; a.port_name = "R7";
     $cast(ac, a.clone());
     check(ac.same_flit(a), "base clone keeps identity");
     check(ac.in_port == 3 && ac.out_port == 1 && ac.is_output_obs && ac.backpressured,
           "base clone keeps observation fields");
     check(ac.accept_time == 120 && ac.obs_time == 170, "base clone keeps timestamps");
+    check(ac.port_name == "R7", "base clone keeps the observed port's label");
     r = floonoc_router_flit_item::type_id::create("r");
     r.src_port = 2; r.dst_x = 2'd1; r.dst_y = 2'd3; r.payload = payload_t'(64'h55);
     r.fill_wire();

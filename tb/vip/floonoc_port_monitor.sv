@@ -10,6 +10,9 @@
 // ("exp_src_id", xy_id_t) — router bench: the port's own tag; mesh: the
 // router's coordinates. "check_src_id" (bit, default 1) turns it off, e.g.
 // for a real NI with its own ID encoding.
+//
+// "port_name" (string, optional) labels this port in messages and on the items
+// it publishes; default dir_name(port_idx). The mesh sets "R<r>".
 // -----------------------------------------------------------------------------
 class floonoc_port_monitor extends uvm_monitor;
 
@@ -19,6 +22,7 @@ class floonoc_port_monitor extends uvm_monitor;
   int unsigned            port_idx;
   bit                     check_src_id = 1'b1;
   xy_id_t                 exp_src_id;
+  string                  port_name;
 
   uvm_analysis_port #(floonoc_flit_item) in_ap;
   uvm_analysis_port #(floonoc_flit_item) out_ap;
@@ -40,6 +44,7 @@ class floonoc_port_monitor extends uvm_monitor;
     if (!uvm_config_db#(int unsigned)::get(this, "", "port_idx", port_idx)) begin
       `uvm_fatal("MON", "port_idx not found in config_db")
     end
+    if (!uvm_config_db#(string)::get(this, "", "port_name", port_name)) port_name = dir_name(port_idx);
     void'(uvm_config_db#(bit)::get(this, "", "check_src_id", check_src_id));
     if (check_src_id && !uvm_config_db#(xy_id_t)::get(this, "", "exp_src_id", exp_src_id)) begin
       `uvm_fatal("MON", "check_src_id is on but exp_src_id was not set")
@@ -54,7 +59,7 @@ class floonoc_port_monitor extends uvm_monitor;
     if (f !== item.as_flit()) begin
       `uvm_error("MON_HDR", $sformatf(
         "%s flit at port %0d(%s) has header/payload bits other than what as_flit() drives: wire=0x%h expected=0x%h",
-        side, port_idx, dir_name(port_idx), f, item.as_flit()))
+        side, port_idx, port_name, f, item.as_flit()))
     end
   endfunction
 
@@ -70,11 +75,11 @@ class floonoc_port_monitor extends uvm_monitor;
         if (check_src_id && f.hdr.src_id !== exp_src_id) begin
           `uvm_error("MON", $sformatf(
             "input flit at port %0d(%s) carries hdr.src_id (%0d,%0d,%0d), expected (%0d,%0d,%0d)",
-            port_idx, dir_name(port_idx), f.hdr.src_id.x, f.hdr.src_id.y, f.hdr.src_id.port_id,
+            port_idx, port_name, f.hdr.src_id.x, f.hdr.src_id.y, f.hdr.src_id.port_id,
             exp_src_id.x, exp_src_id.y, exp_src_id.port_id))
         end
         item = floonoc_flit_item::type_id::create($sformatf("mon_in_p%0d", port_idx));
-        item.from_flit(f, port_idx, /*is_output*/ 1'b0, in_bp);
+        item.from_flit(f, port_idx, /*is_output*/ 1'b0, in_bp, port_name);
         item.accept_time = $realtime;
         check_flit_fields(f, item, "input");
         in_bp = 1'b0;
@@ -84,7 +89,7 @@ class floonoc_port_monitor extends uvm_monitor;
       if (vif.valid_out === 1'b1 && vif.ready_out !== 1'b1) out_bp = 1'b1;
       if (vif.valid_out === 1'b1 && vif.ready_out === 1'b1) begin
         item = floonoc_flit_item::type_id::create($sformatf("mon_out_p%0d", port_idx));
-        item.from_flit(vif.data_out, port_idx, /*is_output*/ 1'b1, out_bp);
+        item.from_flit(vif.data_out, port_idx, /*is_output*/ 1'b1, out_bp, port_name);
         item.obs_time = $realtime;
         check_flit_fields(vif.data_out, item, "output");
         out_bp = 1'b0;

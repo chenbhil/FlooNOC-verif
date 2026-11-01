@@ -8,6 +8,9 @@
 //   in_port                     stimulus: the port to drive; input-side
 //                               observation: the port it was seen on
 //   out_port                    output-side observation: the port it left on
+//   port_name                   label of the observed port, set by the
+//                               monitor ("" = use dir_name(); the mesh sets
+//                               "R<r>" because its port index is a router)
 //
 // Every flit is a single-flit packet (hdr.last = 1; docs/assumptions.md A2).
 //
@@ -33,6 +36,7 @@ class floonoc_flit_item extends uvm_sequence_item;
   bit          backpressured;
   realtime     accept_time;   // input handshake edge
   realtime     obs_time;      // output handshake edge
+  string       port_name;     // observed port's label ("" = dir_name)
 
   `uvm_object_utils(floonoc_flit_item)
 
@@ -66,6 +70,7 @@ class floonoc_flit_item extends uvm_sequence_item;
     backpressured = rhs_.backpressured;
     accept_time   = rhs_.accept_time;
     obs_time      = rhs_.obs_time;
+    port_name     = rhs_.port_name;
   endfunction
 
   virtual function bit do_compare(uvm_object rhs, uvm_comparer comparer);
@@ -84,25 +89,32 @@ class floonoc_flit_item extends uvm_sequence_item;
     return f;
   endfunction
 
-  // Decode an observed flit. `port` is the physical port it was seen on.
-  function void from_flit(flit_t f, int unsigned port, bit is_output, bit bp);
+  // Decode an observed flit. `port` is the physical port it was seen on,
+  // `name` its label (the monitor's "port_name").
+  function void from_flit(flit_t f, int unsigned port, bit is_output, bit bp, string name = "");
     src_id        = f.hdr.src_id;
     dst_id        = f.hdr.dst_id;
     payload       = f.payload;
     backpressured = bp;
     is_output_obs = is_output;
+    port_name     = name;
     if (is_output) out_port = port;
     else           in_port  = port;
   endfunction
 
+  protected function string port_label(int unsigned p);
+    return (port_name != "") ? port_name : dir_name(p);
+  endfunction
+
+  // Prints only the side this item describes: an output observation never
+  // filled in_port, so printing it would name a port the flit was not seen on.
   virtual function string convert2string();
-    string out_field;
-    if (is_output_obs) out_field = $sformatf(" out=%0d(%s)", out_port, dir_name(out_port));
-    else               out_field = "";
-    return $sformatf("in=%0d(%s) src_id=(%0d,%0d,%0d) dst=(%0d,%0d) payload=0x%016h%s%s",
-                     in_port, dir_name(in_port),
-                     src_id.x, src_id.y, src_id.port_id, dst_id.x, dst_id.y,
-                     payload, out_field, backpressured ? string'(" [bp]") : string'(""));
+    string side;
+    if (is_output_obs) side = $sformatf("out=%0d(%s)", out_port, port_label(out_port));
+    else               side = $sformatf("in=%0d(%s)", in_port, port_label(in_port));
+    return $sformatf("%s src_id=(%0d,%0d,%0d) dst=(%0d,%0d) payload=0x%016h%s",
+                     side, src_id.x, src_id.y, src_id.port_id, dst_id.x, dst_id.y,
+                     payload, backpressured ? string'(" [bp]") : string'(""));
   endfunction
 
 endclass : floonoc_flit_item
