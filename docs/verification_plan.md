@@ -105,7 +105,8 @@ proves end-to-end covergroup operation.
 ## Mesh bench (tb_top_mesh)
 
 Independent second bench over a `MeshX` x `MeshY` array of `floo_router`
-instances (`tb/top/floonoc_mesh_dut.sv`), driven by `floonoc_mesh_uvm_pkg`.
+instances (`tb/top/floonoc_mesh_dut.sv`), driven by `floonoc_mesh_tb_pkg` on the
+shared VIP.
 Shares no code with the single-router bench and is compiled as a separate
 Verilator binary (`make build-mesh` / `make run-mesh`; see
 [known_issues.md](known_issues.md) KI-6 for why the separation is a rule and
@@ -120,11 +121,12 @@ obj dir, logs and coverage file (`_5x5`), and the default stays the untagged
 2x2 bench. Every bound above the config header is derived (`NumRouters`,
 `MeshDiameter`, `NumLinks`, coordinate widths via `$clog2`), and the traffic
 comes from the topology helpers. Verified shapes: **2x2, 3x3, 4x4 and 5x5**.
-Each passes smoke (`+mesh_num_random=60` above 2x2) and NM1–NM5; numbers are in
+Each passes smoke (`+mesh_num_random=60` above 2x2) and NM1–NM6; numbers are in
 [compatibility.md](compatibility.md).
 
 **Stimulus structure.** There is one sequencer and one driver per router
-(`env.agent.sqr_<r>` / `drv_<r>`) under a virtual sequencer. The smoke virtual
+(`env.ep_<r>`: `.sqr`, `.drv`, `.mon`, `.stim_chk`, one shared `floonoc_port_agent` per
+router's Eject port) under a virtual sequencer. The smoke virtual
 sequence sends each flit on its source router's sequencer and blocks, so it
 stays serial. The hotspot virtual sequence forks one leaf sequence per source
 in the same timestep.
@@ -143,6 +145,7 @@ in the same timestep.
 | RM8 | Path correctness at intermediate routers | same (every link is crossed in both directions by phase A) | `floonoc_mesh_link_monitor` observes every North/East/South/West output handshake through a read-only `floonoc_mesh_link_if`; `write_mesh_hop` requires each hop to leave in the direction `exp_out_port_at(router x, router y, hdr.dst_id)` predicts (`path violation` otherwise). `check_phase` completeness invariant: hops observed == Σ `exp_hops()` over accepted flits. A `valid` toward a boundary port (no neighbor, ready tied 0) is an immediate `LINKMON` error. TB-owned, so it still runs under `-D ASSERTS_OFF` | DUT's own `XYDirectionNotAllowed` / `NoLoopback` remain as a second, non-independent layer | `link_cg` (one bin per existing link) | **passing** (40 hops checked, 40 predicted, 0 violations) |
 | RM10 | Contention at one output and backpressure propagation: several inputs competing for one Eject at once, FIFOs filling, backpressure travelling upstream hop by hop to the sources | `floonoc_mesh_hotspot_test` (`axis`/`ring`, `local`/`fill`) at 2x2..5x5 | all RM1/RM2/RM5/RM6/RM8 checks unchanged, plus the hotspot **simultaneity self-check** (every source's first flit hand-shakes in the same cycle) | `C_IN_BACKPRESSURE` at every source router in `fill` runs | `floonoc_mesh_hotspot_monitor`: per-input stall at T, all-live-inputs-stalled, inputs-requesting-at-eject. Also reports per-router Eject-input backpressure and an arbitration report. Fairness is a **measurement**, not a check (A8-M) | **passing** |
 | RM9 | Illegal destination (src == dst) | — | not re-tested at UVM level: `c_legal_route` makes it unconstructible, and the DUT's own `NoLoopback` assertion covers it | — | — | **out of scope** |
+| RM11 | What each active endpoint drove equals what its sequence intended (A8 on monitor-fed scoreboards) | every flit on every active port | `floonoc_stim_checker` in each `ep_<r>` | NM6 | — | **passing** |
 
 **Stimulus, in full.** `floonoc_mesh_smoke_seq` sends 30 flits at 2x2:
 8 one-hop link cases (every physical link, both directions), 4 two-hop
@@ -238,9 +241,10 @@ now uses the same arrangement; see N4.
 |---|---|---|---|---|---|
 | NM1 | Expected payload of one accepted flit corrupted in the scoreboard model | `corrupt_payload_idx` (config_db, `env.sb`) | RM2 integrity compare | `integrity/order mismatch` | **passing** (caught) |
 | NM2 | One accepted flit modeled as ejecting at the wrong router | `corrupt_route_idx` (config_db, `env.sb`) | RM1/RM5/RM6 | `unexpected flit` / `integrity/order mismatch` / `never delivered` | **passing** (caught) |
-| NM3 | Permanent Eject backpressure on every router (`ready_pct = 0`) | config_db, `env.agent.drv` | forward-progress watchdogs (sequence + drain budgets) | `forward progress stopped` | **passing** (caught) |
+| NM3 | Permanent Eject backpressure on every router (`ready_pct = 0`) | config_db, `env.ep_*.drv` | forward-progress watchdogs (sequence + drain budgets) | `forward progress stopped` | **passing** (caught) |
 | NM4 | The XY model's expected direction for observed link hop #0 perturbed to the next direction (mod 4), in the scoreboard | `corrupt_hop_idx` (config_db, `env.sb`) | RM8 per-hop path check | `path violation` | **passing** (caught: `flit for R2(0,1) at R0(0,0) left North, XY model says East`) |
 | NM5 | One hotspot source's start delayed by one clock edge (stimulus path, not the DUT) | `late_src_idx` (field of `floonoc_mesh_neg_simul_test`) | RM10 simultaneity self-check | `simultaneity violated: source R<n>` | **passing** (caught at 2x2..5x5, e.g. `source R1's first flit hand-shook at t=95000, 1 cycle(s) after the earliest source (t=85000)`) |
+| NM6 | Router 0's first flit driven with dst x/y swapped while `sent_ap` publishes the intent | `corrupt_encode_idx` (config_db, `env.ep_0.drv`) | per-agent stimulus checker (intent vs wire); the scoreboard stays blind | stimulus mismatch at port 0 + `matched=N mismatched=0` | **passing** (caught) |
 
 Run with `make run-negative-mesh`, which inverts the pass criteria: a
 negative test that reports **no** `UVM_ERROR`, or that misses the expected
@@ -251,6 +255,32 @@ NM2's wrong-router helper is fatal rather than silent when no valid
 alternative router exists — on a 2-router mesh "skip to the next router"
 lands back on the true destination, which would make the test vacuously pass:
 the exact failure it exists to disprove.
+
+### Mesh ladder (`make ladder-mesh`)
+
+`scripts/run_ladder.sh mesh` runs the rungs in order and stops at the first
+failure, so the rung that breaks names the shape. Each rung adds one shape
+over the rung below. Rungs 6-8 are the existing passive, smoke and hotspot
+tests, and the ladder ends with `make run-negative-mesh` (NM1-NM6).
+
+| Rung | Test | Shape added |
+|---|---|---|
+| 1 | `floonoc_mesh_rung1_item_test` | mesh item and ID helpers, no traffic (subclass of the VIP item, `post_randomize` -> `prepare`, `do_copy`, package helpers) |
+| 2 | `floonoc_mesh_rung2_one_hop_test` | one flit, one hop R(0,0) -> R(1,0), East |
+| 3 | `floonoc_mesh_rung3_two_hops_test` | one flit, two hops with an X-then-Y turn, R(0,0) -> R(1,1) |
+| 4 | `floonoc_mesh_rung4_every_link_test` | every directed link once (smoke phase A only), serial |
+| 5 | `floonoc_mesh_rung5_parallel_test` | two routers inject in the same cycle on disjoint paths; both accepted on the same clock edge |
+| 6 | `floonoc_mesh_passive_test +ep0_stub` | `env.ep_0` passive, router 0 driven by a wire-level stub (see below) |
+| 7 | `floonoc_mesh_smoke_test` | full smoke sequence (RM1-RM8) |
+| 8 | `floonoc_mesh_hotspot_test +hs_mode=ring +hs_fill` | hotspot ring with Eject backpressure (RM10) |
+
+**Passive smoke** (`make run-passive-mesh`, rung 6). Shaped like the system
+bench of spec Section 9: `env.ep_0` is `UVM_PASSIVE` (monitor only), and
+router 0's Eject port is driven by a plain SV stub in `tb_top_mesh` standing
+in for a real NI. The stub sends one flit from R0 to every other router. No
+virtual sequencer and no link tap are built (`has_vsqr = has_link_mon = 0`),
+so the scoreboard runs without per-hop checks, and it prints
+`hops not checked (no link monitor in this env)`.
 
 ## Deferred ideas (do not implement without spec backing)
 

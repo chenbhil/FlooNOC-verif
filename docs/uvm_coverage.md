@@ -156,14 +156,16 @@ than four neighbors (2x2) has structurally unreachable bins, like the
 
 | Construct | Where | Role |
 |---|---|---|
-| per-router `uvm_sequencer` / `uvm_driver` arrays | `floonoc_mesh_agent` (`sqr_<r>`, `drv_<r>`) | simultaneous injection; driver r owns only router r's pins |
-| `uvm_config_db#(int unsigned)` per instance | agent → `drv_<r>` `router_idx` | per-instance configuration of identical components |
-| config_db glob (`env.agent.drv_*`) | NM3 `ready_pct` | one knob reaching every per-router driver |
+| shared per-port agent (is_active) | `floonoc_port_agent` `ep_<r>` (`port_idx` = router) | reuse under a system TB; passive builds the monitor only |
+| `uvm_config_db` per instance | env → `ep_<r>` `port_idx`, `exp_src_id`, `port_name` | identical components, per-port identity |
+| config_db glob (`env.ep_*.drv`) | NM3 `ready_pct`, `ready_ctrl` | one knob reaching every endpoint driver |
+| instance factory override | `floonoc_port_driver` → `floonoc_mesh_port_driver` at `ep_*.drv` | bench flavour of a shared component |
 | virtual sequencer + `` `uvm_declare_p_sequencer `` | `floonoc_mesh_vsequencer`, smoke + hotspot sequences | sequences reach every per-router sequencer |
-| nested sequences, `start(sqr, parent)` | `floonoc_mesh_send_seq` leaf | per-source item lists |
+| `floonoc_port_send_seq` on `ep_<r>.sqr` | smoke, hotspot, ladder | per-source item lists |
 | `fork ... join_none` + `wait fork` in a sequence | `floonoc_mesh_hotspot_seq` | same-timestep start of every source |
 | shared control `uvm_object` via config_db | `floonoc_mesh_ready_ctrl` | deterministic Eject hold/release, no timing guesses |
-| several analysis ports into one imp | every `drv_<r>.sent_ap` → `sb.in_imp` | expectations from all drivers |
+| several analysis ports into one imp | every `ep_<r>.mon.in_ap` → `sb.in_imp` | expectations from the wire |
+| uvm_agent `is_active` via config_db enum | `floonoc_mesh_env_cfg.ep_active` | `floonoc_mesh_passive_test` |
 | third/fourth `uvm_analysis_imp_decl` | `_mesh_hop` (scoreboard), `_mesh_hs_in` (hotspot monitor) | unique suffixes, per the rule |
 
 New mesh components for the per-hop path check (RM8):

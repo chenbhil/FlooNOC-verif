@@ -101,8 +101,8 @@ hard limit.
 **Status:** structural, permanent. Not a defect — a rule the build enforces.
 
 `floo_tb_common_pkg` + `floo_tb_router_pkg` (single-router) and
-`floo_tb_mesh_types_pkg` (mesh) export overlapping names (`NumPorts`,
-`FlitDataW`, `InFifoDepth`, `OutFifoDepth`, `x_bits_t`, `y_bits_t`,
+`floo_tb_mesh_pkg` (mesh, which imports the same `floo_tb_common_pkg`) export
+overlapping names (`NumPorts`, `FlitDataW`, `InFifoDepth`, `OutFifoDepth`, `x_bits_t`, `y_bits_t`,
 `port_id_t`, `payload_t`, `flit_t`, `xy_id_t`, `hdr_t`, `dir_name`) with
 **different values** — the mesh's coordinate widths and port counts describe a
 different DUT. `config/dut_config.svh` and
@@ -193,7 +193,8 @@ shape (a packed-array-element NBA through a virtual interface).
 ## KI-9 — Passive ports: scoreboards trust the wire
 
 **Status:** structural limit of a monitor-fed scoreboard; no defect. The
-single-router env (`floonoc_router_env_cfg`) can run any port passive (no
+single-router env (`floonoc_router_env_cfg.port_active`) and the mesh env
+(`floonoc_mesh_env_cfg.ep_active`) can run any port passive (no
 sequencer, driver or stimulus checker; the monitor stays). On a passive port:
 
 1. **A shared decoder bug self-certifies.** The monitor's `from_flit()` and the
@@ -209,6 +210,8 @@ sequencer, driver or stimulus checker; the monitor stays). On a passive port:
 On an **active** port all three are caught by `floonoc_stim_checker` (driver
 intent vs observed flit, in order). Unit rungs 7-8 and N4 prove that; ladder
 rung 6 runs a passive Eject port with a wire-level stub in `tb_top`.
+Mesh: NM6 proves the active case; `floonoc_mesh_passive_test` runs `ep_0`
+passive with a wire-level stub.
 
 ## KI-10 — The router item's intent->wire encode is not checked at run time
 

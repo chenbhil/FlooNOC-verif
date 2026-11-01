@@ -102,7 +102,7 @@ and keys on `item.in_port` / `item.out_port`.
 **Mesh bench** (`tb_top_mesh`): mesh env = N `floonoc_port_agent`s on the Eject ports + end-to-end mesh scoreboard +
 RM8 hop check (link monitor, calls `xy_out_port`) + hotspot monitor + virtual sequencer + `floonoc_mesh_env_cfg`
 (per-port active/passive, `check_src_id`, `has_link_mon`, `has_vsqr`). This is the existing mesh endpoint-agent plan
-(`docs/superpowers/plans/2026-10-31-sp2-mesh-on-shared-agent.md, placeholder`) rebased onto the shared package.
+implemented by `docs/superpowers/plans/2026-10-31-sp2-mesh-on-shared-agent.md`.
 
 **Interface lookup**: every agent finds its port with config_db key `port_vif` set at `*.<agent path>.*`. Whoever
 owns the pins sets it (`tb_top`, `tb_top_mesh`, or later a system top / bound tap). No component builds a path into
@@ -119,9 +119,8 @@ the DUT.
    Gate: semantic; record new baseline numbers.
 6. Unit ladder + router ladder (Section 5).
 
-**SP2 — Mesh on the shared agent.** Plan status: **placeholder only, not planned, not implemented** —
-`docs/superpowers/plans/2026-10-31-sp2-mesh-on-shared-agent.md` (header lists what must change; replace it with a
-real plan after SP1 is merged). Content: the earlier mesh endpoint-agent plan, rebased: `floonoc_ep_if` →
+**SP2 — Mesh on the shared agent.** Plan: `docs/superpowers/plans/2026-10-31-sp2-mesh-on-shared-agent.md` (implemented).
+Content: the earlier mesh endpoint-agent plan, rebased: `floonoc_ep_if` →
 `floonoc_port_if`, `floonoc_mesh_ep_agent` → `floonoc_port_agent`, mesh item becomes the subclass, RM8 calls
 `xy_out_port`. Keeps: monitor-fed scoreboard, NM6, env cfg, passive smoke with the `+ep0_stub` injector. Mesh ladder.
 
@@ -142,7 +141,7 @@ each is its own compile unit: a xezim parse/elab bug in one cannot fail another 
    `hdr_malformed`; see "SP1 deviations".)
 2. `clone()` + `compare()` of a fully populated base item; then of each subclass (catches a missing `super` call).
 3. `floonoc_mesh_flit_item` randomize: `rand_mode(0)` on base coords, `post_randomize` fills them, constraints hold
-   over N draws. (Deferred to SP2, which creates the mesh item; SP1's rung 3 tests the router item instead.)
+   over N draws. (The mesh item's checks run as mesh ladder rung 1: the unit top is built with the router config. SP1's unit rung 3 tests the router item.)
 4. `floonoc_stim_checker` fed hand-made writes: in-order match, mismatch reported, either side first, leftovers
    reported in `check_phase`.
 5. `xy_out_port` against a table (all directions + Eject, corner and interior positions).
@@ -237,3 +236,18 @@ raw `src_id`/`dst_id` on the base item, identity by `same_flit()`, data-driven m
 `ready_now()` driver hook for SP2. Beyond the plan: a `prepare()` hook on the base item (router item: `fill_wire`),
 a monitor header check (`MON_HDR`: every observed flit equals what `as_flit()` drives), and unit rungs 7-8
 (loopback). Known limits: `docs/known_issues.md` KI-9 to KI-11.
+
+## SP2 deviations
+
+SP2 (mesh on the shared VIP) deviated from this design in the places below. Authoritative list: the
+"Deviations from the spec" section of `docs/superpowers/plans/2026-10-31-sp2-mesh-on-shared-agent.md`.
+
+1. No `rand_mode(0)` on base coordinates: the mesh item randomizes `src_router`/`dst_router`, and `prepare()` derives the wire fields.
+2. Port labels: the VIP monitor takes an optional `port_name` (default `dir_name(port_idx)`), so the router bench is unchanged.
+3. `hdr_malformed` is not re-added to any item: the mesh scoreboard checks `id_in_mesh()` on both IDs before indexing.
+4. Mesh item unit checks run as mesh ladder rung 1, not in the unit ladder (the unit top uses the router config).
+5. Ready control by subclass: `floonoc_mesh_port_driver` overrides `ready_now()`, installed by an instance factory override at `ep_*.drv`.
+6. Package names: `floo_tb_mesh_pkg` replaces `floo_tb_mesh_types_pkg`; `floonoc_mesh_tb_pkg` replaces `floonoc_mesh_uvm_pkg`; `floonoc_port_send_seq` replaces `floonoc_mesh_send_seq`.
+7. Exact flit count in the mesh smoke test (`NumLinks + 7 + num_random`), which also sets `exp_matched`.
+8. `run-neg-mesh` takes an optional second regex, so NM6 can assert that the scoreboard stayed blind.
+9. Hotspot runs print stimulus-checker idle warnings for active routers that send nothing; acceptance counts UVM_ERROR/UVM_FATAL only.

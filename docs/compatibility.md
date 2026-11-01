@@ -93,18 +93,19 @@ session as the single-router results above, Verilator 5.052.
 |---|---|---|
 | Lint (mesh RTL + wrapper, no UVM) | **PASS** — zero unwaived warnings, run with `-Wwarn-UNDRIVEN` on top of the single-router flag set; one waiver (W9), documented | `logs/lint_mesh.log`, `docs/waiver_register.md` |
 | Compile (mesh UVM bench) | **PASS** (~45 s wall) | `logs/build_mesh.log` |
-| Simulation | **PASS** — 30 flits accepted, 30 delivered, 30 matched, 0 mismatches, 0 pending, `UVM_ERROR: 0`, `UVM_FATAL: 0`, `*** TEST PASSED ***` at t=600 ns | `logs/run_mesh.log` |
+| Simulation | **PASS** — 30 flits accepted, 30 delivered, 30 matched, 0 mismatches, 0 pending, `UVM_ERROR: 0`, `UVM_FATAL: 0`, `*** TEST PASSED ***` at `@ 620000` (printed sim time), re-measured 2026-11-01 on the shared-VIP mesh | `logs/run_mesh.log` |
 | Coverage — functional (covergroup) | **88.9%** (32/36 bins). `flit_cg` 85.7% (24/28, 30 real samples): all four coverpoints 100%, and `x_src_dst` 12/16 = 75%, at its structural ceiling (the 4 unhit bins are exactly the `src == dst` diagonal, which `c_legal_route` makes unreachable). `link_cg` 100% (8/8 links, 40 observed hops) | `make cov-mesh` § FUNCTIONAL, `logs/coverage_summary_mesh.log` |
 | Coverage — assertion (SVA cover) | **75.0% (3/4)** — `C_IN_HANDSHAKE`, `C_OUT_HANDSHAKE`, `C_OUT_BACKPRESSURE` hit; **`C_IN_BACKPRESSURE` reads 0**, and that is a measured property of the configuration, not a stimulus accident — see the note below | `make cov-mesh` § ASSERTION |
-| Coverage — code (DUT line) | **47.8%** (43/90 points, DUT closure only) | `make cov-mesh` § CODE, `logs/coverage_report_mesh/` |
+| Coverage — code (DUT line) | **48.9%** (44/90 points, DUT closure only; re-measured 2026-11-01, was 47.8% = 43/90 before SP2) | `make cov-mesh` § CODE, `logs/coverage_report_mesh/` |
 | Per-hop XY path check (RM8) | **PASS**: 40 link hops checked, 40 predicted by Σ `exp_hops()`, 0 path violations. Also verified with `+define+ASSERTS_OFF` (DUT's `XYDirectionNotAllowed` compiled out: 0 refs in generated C++): still 40 hops checked, and NM4 still caught | `logs/run_mesh.log` (`hops checked=` line) |
-| Negative self-tests (NM1–NM5) | **PASS**: payload corruption, wrong-router expectation, held backpressure a perturbed XY-model hop direction (NM4, `path violation`), and a hotspot source started one cycle late (NM5, `simultaneity violated: source R1 ...`) each produced the required controlled failure with the expected diagnostic | `make run-negative-mesh`, `logs/run_floonoc_mesh_neg_*.log` |
+| Negative self-tests (NM1–NM6) | **PASS**: payload corruption, wrong-router expectation, held backpressure a perturbed XY-model hop direction (NM4, `path violation`), a hotspot source started one cycle late (NM5, `simultaneity violated: source R1 ...`), and router 0's first flit encoded with dst x/y swapped on the wire (NM6, `stimulus mismatch at port 0`, with the scoreboard still reporting `mismatched=0`) each produced the required controlled failure with the expected diagnostic | `make run-negative-mesh`, `logs/run_floonoc_mesh_neg_*.log` |
 | Single-router bench unaffected by the mesh work | **PASS**: the mesh bench adds no dependency on single-router sources. (The single-router bench was since changed deliberately: the G1 checker fix, then the shared-VIP migration; see the SP1 section above for its current numbers) | `make lint && make build && make run && make run-negative` |
 
 ### Mesh size as a build parameter (smoke, Verilator 5.052, 2026-09-30)
 
 `make build-mesh MESH_X=<n> MESH_Y=<n>`, `make run-mesh ... PLUSARGS=+mesh_num_random=60`.
-Every size also passes NM1–NM5 (`make run-negative-mesh MESH_X=<n> MESH_Y=<n>`).
+Every size also passes NM1–NM5 (`make run-negative-mesh MESH_X=<n> MESH_Y=<n>`); the
+SP2 table below has the current NM1–NM6 numbers at 2x2 and 5x5.
 
 | Size | Flits (A + B + C + random) | Result | Link hops (= Σ exp_hops) | link_cg | Functional (all covergroups) | Assertion | DUT line |
 |---|---|---|---|---|---|---|---|
@@ -132,6 +133,32 @@ handshake, printed by the scoreboard for every run). The smoke runs give about
 
 This matches the 2026-09-29 reference (1 hop 4.1, 2 hops 6.2, measured from
 monitor in/out lines).
+
+### Mesh on the shared VIP (SP2, Verilator 5.052, 2026-11-01)
+
+The mesh bench now runs on the shared VIP: one `floonoc_port_agent` per router
+Eject port (`env.ep_<r>`), a scoreboard fed by the endpoint monitors, and an
+exact smoke flit count (`NumLinks + 7 + num_random`). Every number below was
+measured in this session; none is copied from an expectation.
+
+| Check | 2x2 | 5x5 | Evidence |
+|---|---|---|---|
+| Smoke (default `num_random`) | **30/30/30**, 0 mismatches, 0 pending; hops **40 = XY model**, 0 path violations; `link_cg` **100% (8 links)**; `flit_cg` 85.7% | **102/102/102**, 0 mismatches, 0 pending; hops **188 = XY model**, 0 path violations; `link_cg` **100% (80 links)**; `flit_cg` 22.9% (see the note below) | `logs/run_mesh.log`, `logs/run_mesh_5x5.log` |
+| Hotspot ring + fill | 18/18/18, 0 mismatches, hops 18 = XY model | **104/104/104**, 0 mismatches, hops **208 = XY model**; `[LAT]` identical line-for-line to the pre-SP2 baseline `logs/baseline/mesh5_hotspot_ring_fill_sp2.log` (avg 71.5, min 36, max 115) | `logs/run_floonoc_mesh_hotspot_test.log`, `logs/run_floonoc_mesh_hotspot_test_5x5.log` |
+| Passive smoke (`ep_0` passive, wire stub on router 0) | 6/6/6 matched | 48/48/48 matched | `make run-passive-mesh`, `logs/run_floonoc_mesh_passive_test_5x5.log` |
+| Mesh ladder (`make ladder-mesh`) | **8/8 rungs PASS**, then NM1–NM6 **6/6 caught** | **8/8 rungs PASS**, then NM1–NM6 **6/6 caught** | 5x5: `logs/run_floonoc_mesh_*_5x5.log`; 2x2: `make ladder-mesh` output |
+| Router side, rebuilt after the mesh work (2x2) | unit ladder **8/8**, router ladder **7/7** + N1–N4 **4/4 caught**, trace gate **IDENTICAL (10 lines)** | not run | `make ladder-unit`, `make ladder-router`, `scripts/trace_gate.sh check` |
+| Functional / assertion / line coverage (`make cov-mesh`, smoke) | **88.9%** (32/36), `flit_cg` 85.7%, assertion **75% (3/4)**, DUT line **48.9% (44/90)** | not re-measured for SP2 | `logs/coverage_summary_mesh.log` |
+
+**Latency moved with the new random stream (T3).** 2x2 smoke `[LAT]`:
+1 hop avg 4.4 (was 4.3), 2 hops avg 7.0 (was 6.1). `flit_cg` and `link_cg`
+did not move. 5x5 smoke `[LAT]` by hop count (avg cycles): 1: 4.2, 2: 6.2,
+3: 8.0, 4: 10.0, 5: 12.0, 6: 15.0, 7: 16.0, 8: 18.3.
+
+**5x5 smoke `flit_cg` is 22.9%.** That is Verilator's pooled figure, hit over
+total across all 685 bins of the covergroup at 5x5. It is not an average of the
+coverpoints, so it is not comparable to the 2x2 85.7% or to other simulators'
+average-of-coverpoints figures.
 
 ### Hotspot test (`floonoc_mesh_hotspot_test`, Verilator 5.052, 2026-09-30)
 

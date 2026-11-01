@@ -76,8 +76,8 @@ UVM_ERROR :    0
 ### Mesh bench (2x2 mesh of routers)
 
 A second, independent bench over a 2x2 mesh of `floo_router` instances
-(`tb/top/floonoc_mesh_dut.sv`, driven by `floonoc_mesh_uvm_pkg`). It shares
-no code with the single-router bench and builds as a separate Verilator
+(`tb/top/floonoc_mesh_dut.sv`, driven by `floonoc_mesh_tb_pkg` on the shared
+VIP). It shares no code with the single-router bench and builds as a separate Verilator
 binary with its own top module, object directory and coverage file — the two
 must never be compiled into one invocation (see `docs/known_issues.md`).
 
@@ -85,9 +85,11 @@ must never be compiled into one invocation (see `docs/known_issues.md`).
 export UVM_HOME=/path/to/1800.2-2017-1.0
 make sources
 make lint-mesh          # UVM-free elaboration of the mesh RTL
-make build-mesh         # compile tb_top_mesh + floonoc_mesh_uvm_pkg
+make build-mesh         # compile tb_top_mesh + floonoc_mesh_tb_pkg
 make run-mesh           # positive smoke test (expects TEST PASSED)
-make run-negative-mesh  # 5 fault injections, each must be caught
+make run-negative-mesh  # 6 fault injections, each must be caught
+make run-passive-mesh   # router 0's Eject port passive, wire-level stub drives it
+make ladder-mesh        # 8 mesh rungs + run-negative-mesh, stop at first failure
 make cov-mesh           # functional / assertion / code coverage split
 ```
 
@@ -136,7 +138,7 @@ legal flits.
 Mesh size is set in `config/dut_config_mesh.svh`. The UVM layer derives every
 bound from it (`NumRouters`, `MeshDiameter`), so no mesh dimension is
 hardcoded above the config header — though only the 2x2 shape is verified,
-and `floo_tb_mesh_types_pkg`'s elaboration-time `MeshCoordWidthGuard` is what
+and `floo_tb_mesh_pkg`'s elaboration-time `MeshCoordWidthGuard` is what
 stops a coordinate width too narrow for the configured dimensions from
 silently truncating.
 
