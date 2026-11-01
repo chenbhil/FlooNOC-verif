@@ -3,9 +3,6 @@
 Status: **Sections 1–6 approved** (brainstorm 2026-10-31). Section 7 is a **preliminary** design that was
 costed and deferred; it still needs its own brainstorm before any work. Section 8 lists open questions.
 
-Visual companions:
-- Mesh endpoint-agent changes, trade-offs: (private session page, not in this repo)
-- Reuse scope comparison + deferred tap design: (private session page, not in this repo)
 
 ---
 
@@ -70,10 +67,12 @@ multi-flit packets (Section 9).
 | `floonoc_mesh_tb_pkg` | `floonoc_mesh_flit_item`, mesh env + cfg, mesh scoreboard (incl. RM8), link monitor, hotspot, coverage, sequences, tests | mesh only |
 
 `floo_tb_common_pkg` takes its values from one set of macro names (`FLOO_VERIF_FLIT_DATA_W`, `FLOO_VERIF_X_BITS`,
-`FLOO_VERIF_Y_BITS`, `FLOO_VERIF_PORT_ID_BITS`). Each bench's build sets them from its own config: the router bench
+`FLOO_VERIF_Y_BITS`, `FLOO_VERIF_PORT_ID_BITS`, `FLOO_VERIF_NUM_PORTS`). Each bench's build sets them from its own config: the router bench
 from `config/dut_config.svh` (2-bit coordinates), the mesh bench from `config/dut_config_mesh.svh` (coordinates
 derived from MeshX/MeshY: 1 bit at 2x2, 3 bits at 5x5). The `FLOO_VERIF_MESH_*` names stay as the mesh's *inputs*
-(they also size the mesh) and the mesh config header derives the common names from them.
+(they also size the mesh) and the mesh config header derives the common names from them. Note for SP2: the header
+comment in `config/dut_config_mesh.svh` (lines 10-17) currently forbids defining the common names there; SP2 reverses
+that rule and rewrites the comment.
 
 The XY model: `exp_out_port(dst)` (router pkg, uses `RouterX/RouterY` constants) and `exp_out_port_at(cur_x, cur_y,
 dst)` (mesh pkg) are the same logic today. They become one `xy_out_port(cur_x, cur_y, dst)` in the common package.
@@ -84,7 +83,7 @@ dst)` (mesh pkg) are the same logic today. They become one `xy_out_port(cur_x, c
 floonoc_flit_item                 wire fields only: raw src_id/dst_id (xy_id_t), payload, in_port/out_port, accept_time,
  |                                obs_time, backpressured, is_output_obs; as_flit / from_flit; prepare() hook;
  |                                do_copy / do_compare (identity = same_flit(): src_id, dst_id, payload)
- +- floonoc_router_flit_item      router stimulus: rand src_port, per-direction legality table at (my_x, my_y)
+ +- floonoc_router_flit_item      router stimulus: rand src_port, per-direction legality table at (RouterX, RouterY)
  +- floonoc_mesh_flit_item        mesh stimulus: rand src_router / dst_router; base coords rand_mode(0);
                                   post_randomize fills coords; router indices are FUNCTIONS of coords on any item
 floonoc_port_if                   one valid/ready flit port, no index (was floonoc_ep_if in the mesh plan)
@@ -96,8 +95,9 @@ floonoc_stim_checker              drv.sent_ap vs mon.in_ap, in order, both sides
 ### Benches
 
 **Router bench** (`tb_top`): `floonoc_router_env` = 5 `floonoc_port_agent`s (all active) + router scoreboard +
-coverage + virtual sequencer. Router position `(my_x, my_y)` in the env config (default `(RouterX, RouterY)` =
-(1,1)). The scoreboard is fed from the 5 monitors' `in_ap`/`out_ap` and keys on `item.port`.
+coverage + virtual sequencer. Router position is the package constants `(RouterX, RouterY)` = (1,1) (SP1 dropped the
+planned env-config `my_x`/`my_y`; see "SP1 deviations"). The scoreboard is fed from the 5 monitors' `in_ap`/`out_ap`
+and keys on `item.in_port` / `item.out_port`.
 
 **Mesh bench** (`tb_top_mesh`): mesh env = N `floonoc_port_agent`s on the Eject ports + end-to-end mesh scoreboard +
 RM8 hop check (link monitor, calls `xy_out_port`) + hotspot monitor + virtual sequencer + `floonoc_mesh_env_cfg`
@@ -138,10 +138,11 @@ rung below it. A runner script runs a ladder in order and stops at the first fai
 each is its own compile unit: a xezim parse/elab bug in one cannot fail another ladder's rungs.
 
 **Unit ladder** (`tb_top_unit`, no DUT, seconds to build):
-1. `floonoc_flit_item` `as_flit`/`from_flit` round trip, incl. a malformed coordinate.
+1. `floonoc_flit_item` `as_flit`/`from_flit` round trip. (The planned malformed-coordinate case was dropped with
+   `hdr_malformed`; see "SP1 deviations".)
 2. `clone()` + `compare()` of a fully populated base item; then of each subclass (catches a missing `super` call).
 3. `floonoc_mesh_flit_item` randomize: `rand_mode(0)` on base coords, `post_randomize` fills them, constraints hold
-   over N draws.
+   over N draws. (Deferred to SP2, which creates the mesh item; SP1's rung 3 tests the router item instead.)
 4. `floonoc_stim_checker` fed hand-made writes: in-order match, mismatch reported, either side first, leftovers
    reported in `check_phase`.
 5. `xy_out_port` against a table (all directions + Eject, corner and interior positions).
@@ -170,7 +171,7 @@ in the same cycle; passive Eject port; full smoke; hotspot ring+fill; NM1–NM6.
 | `compare()` across item classes always fails (UVM `check_type`, `uvm_comparer.svh` ~475): a router-subclass intent vs a base-class monitor item | Identity is `same_flit()`; the stimulus checker and scoreboard call it, `do_compare` delegates to it |
 | Two notions of identity (router vs mesh) | Only the base defines `do_compare`; ports and router indices are not part of identity |
 | Block-only concepts leak into the base | Base = wire fields only; router legality table lives in `floonoc_router_flit_item` |
-| Hard-coded router position (`RouterX/RouterY` constants) | Position is router env config `(my_x, my_y)`; constants are only the default |
+| Hard-coded router position (`RouterX/RouterY` constants) | Planned: router env config `(my_x, my_y)`. SP1 kept the package constants (one router bench, one position); revisit when a bench needs a router at another position |
 | A member named `router_idx` shadows the package function | Monitor/driver members use other names (`port_idx`, `ep_router`) |
 | config_db glob `ep_1*` matches `ep_10..19` at 5x5 | Set paths end in `<name>.*`, never `<name>*` |
 | config_db set from generate-block initials racing build_phase | Standard idiom (set at time 0, no delay); unit rung 6 proves it; a fatal "port_vif not found" is the symptom |

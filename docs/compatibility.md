@@ -55,7 +55,7 @@ Run: `Vtb_top +UVM_TESTNAME=floonoc_smoke_test +UVM_NO_RELNOTES
 |---|---|---|
 | Lint (DUT + wrapper) | **PASS** — zero *unwaived* warnings; 8 waivers, each documented with observed message, reason, and revisit condition | `logs/lint.log`, `docs/waiver_register.md` |
 | Compile (UVM smoke test, FST + VCD flavors) | **PASS** (~40 s wall each) | `logs/build_fst.log`, `logs/build_vcd.log` |
-| Simulation | **PASS** — 52 flits accepted, 52 delivered, 52 matched, 0 mismatches, `UVM_ERROR: 0`, `*** TEST PASSED ***` (10 directed + 15 random + 8 concurrent rounds; the total is seed-dependent: seeds 1/2/3 gave 52/56/55) | `logs/baseline/router_smoke_concurrent.log` |
+| Simulation | **PASS** — 52 flits accepted, 52 delivered, 52 matched, 0 mismatches, `UVM_ERROR: 0`, `*** TEST PASSED ***` (10 directed + 15 random + 8 concurrent rounds; the total is seed-dependent: seeds 1/2/3 gave 52/56/55) | `make run` (local baseline `logs/baseline/router_smoke_concurrent.log`, gitignored) |
 | Coverage — functional (covergroup) | `flit_cg` **73.0%** (27/37 bins) over 52 samples (default seed; was 62.2% = 23/37 over 25 samples before the concurrent phase) — pure covergroup data, reported separately from code/assertion coverage | `make cov` § FUNCTIONAL, `logs/coverage_summary.log` |
 | Coverage — assertion (SVA cover) | **100%** (3/3 cover points: in-handshake ×52, out-handshake ×52, backpressure ×11) | `make cov` § ASSERTION |
 | Coverage — code (DUT line) | **48.9%** (44/90 points, DUT closure only — UVM/TB excluded via `config/coverage_scope.vlt`) | `make cov` § CODE, `logs/coverage_report/` |
@@ -75,9 +75,9 @@ mesh bench was not touched (SP2).
 | Behavior-neutral restructure | **PASS** — the 10-line transaction trace (`floonoc_trace_test`, directed flits, every output always ready) is identical before and after every step (`scripts/trace_gate.sh`) | `logs/baseline/router_trace.txt` |
 | Unit ladder | **PASS** — `[ladder] unit: all 8 rungs PASS` (tb_top_unit, no DUT) | `make ladder-unit` |
 | Router ladder | **PASS** — `[ladder] router: all 7 rungs PASS` (rungs 1-6 + `floonoc_smoke_test`), then N1-N4 | `make ladder-router` |
-| Smoke with concurrency | **PASS** — 52/52/52, `mismatched=0 pending=0`, `flit_cg` 73.0%; rung 4 asserts two inputs handshake in the same cycle, rung 5 three same-cycle input handshakes and three distinct Eject delivery cycles (both proven by mutation to fail when the sequence is serialised) | `logs/baseline/router_smoke_concurrent.log` |
+| Smoke with concurrency | **PASS** — 52/52/52, `mismatched=0 pending=0`, `flit_cg` 73.0%; rung 4 asserts two inputs handshake in the same cycle, rung 5 three same-cycle input handshakes and three distinct Eject delivery cycles (both proven by mutation to fail when the sequence is serialised) | `make run` (local baseline `logs/baseline/router_smoke_concurrent.log`, gitignored) |
 | Negative self-tests | **PASS** — N1-N4 caught (N4 by the stimulus checker) | `make run-negative` |
-| Mesh bench untouched | **PASS** — `mesh run PASS`, 5/5 negatives caught, `[SB]/[LAT]/[COV]` lines identical to `logs/baseline/mesh_smoke.log` | `make run-mesh`, `make run-negative-mesh` |
+| Mesh bench untouched | **PASS** — `mesh run PASS`, 5/5 negatives caught, `[SB]/[LAT]/[COV]` lines identical to the local (gitignored) pre-SP1 baseline `logs/baseline/mesh_smoke.log` | `make run-mesh`, `make run-negative-mesh` |
 
 Two Verilator 5.052 / bench limits found on the way are in
 [known_issues.md](known_issues.md) (KI-10, KI-11).

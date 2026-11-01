@@ -28,6 +28,8 @@
 > | monitor `src_id` check by router index | config `exp_src_id` = router coordinates, `port_id` 0 |
 > | monitor `MON_HDR` check (every observed flit equals what `as_flit()` drives) has no knob | add a `check_hdr` knob if a real NI endpoint drives header bits `as_flit()` does not |
 > | No ladder | add the mesh ladder (spec Section 5) and its runner |
+> | VIP messages name the port by direction: `dir_name(port_idx)` in `floonoc_port_monitor` and in `floonoc_flit_item::convert2string()` | in the mesh `port_idx` is a router index, so those messages would print North/East/...; make the port label overridable (or format by bench) before the mesh agents print |
+> | `floonoc_port_driver::drive_flit` fatals unless `item.in_port == port_idx` | the mesh item's `prepare()` must set `in_port` to the value the mesh uses as `port_idx` |
 > | Task 6 runs xezim and fixes the bench around xezim deltas | Verilator only. xezim is a separate bug-hunt session after SP1+SP2 (spec Section 4, xezim policy) |
 >
 > Still valid as written: monitor-fed mesh scoreboard, `accept_time` stamped by the monitor, NM6 written first and
@@ -45,7 +47,7 @@
 
 **Tech Stack:** SystemVerilog, UVM 1800.2-2017-1.0, Verilator 5.052 (reference), xezim stock `e8266416` (second simulator), make + `scripts/run_verilator.sh`.
 
-**Design doc (approved by discussion):** (private session page, not in this repo) — sections Problem, The two checks, Before/after, File changes, System TB usage, Acceptance, Trade-offs, Risks.
+**Design doc:** superseded by `docs/superpowers/specs/2026-10-31-shared-vip-design.md` (the original endpoint-agent design was a private session page, not part of this repo).
 
 **Branch:** `refactor/mesh-endpoint-agents` off `main` `95899b4`, in the main checkout (the bench needs gitignored `rtl_or_vendor/`, `build/`, `local-notes/`).
 
