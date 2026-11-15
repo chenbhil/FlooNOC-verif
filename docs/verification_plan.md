@@ -35,6 +35,8 @@ vacuous.
 | N2 | Accepted flit #5 modeled at the wrong output port | `corrupt_route_idx` (config_db, `env.sb`) | R1/R5/R6 (unexpected flit, stuck expectation) | `unexpected flit` / `integrity/order mismatch` / `never delivered` | **passing** (caught) |
 | N3 | Permanent output backpressure (`ready_pct = 0` on all outputs) | config_db, `env.port_*.drv` | forward-progress watchdogs (sequence + drain budgets) | `forward progress stopped` | **passing** (caught) |
 | N4 | Eject port's first flit (directed row 0, Eject→(2,1)=East) encoded with `dst_x`/`dst_y` swapped → (1,2)=North, while the driver's `sent_ap` publishes the intent | `corrupt_encode_idx` (config_db, `env.port_eject.drv`) | stimulus checker in the Eject port agent (intent vs wire); the monitor-fed scoreboard reports `mismatched=0` | `stimulus mismatch at port 4` (and `matched=N mismatched=0 pending=0`) | **passing** (caught) |
+| N5 | Last flit of a packet dropped on the wire (`last = 0` on the Nth driven flit, `floonoc_neg_droplast_test`) | `drop_last_idx` (VIP driver, `ep`) | stimulus checker (intent vs wire) and the output-side packet tracker's closure check | `stimulus mismatch at port 4`, `packet closure`, `never delivered` | **passing** (caught) |
+| N6 | Scoreboard ignores the route lock for body flits: the Nth accepted body flit is modeled at its own `dst_id` (`floonoc_neg_locklie_test`) | `ignore_lock_idx` (config_db, `env.sb`) | R1 routing check at the output (head-of-packet rule) | `unexpected flit` / `never delivered` | **passing** (caught) |
 
 **N4 proves a hole that existed, and where it is closed now.** Until 2026-09,
 the single-router scoreboard took its expectations from the input monitor's
@@ -63,7 +65,7 @@ Each ladder runs its rungs in order and stops at the first failure; that rung
 names the shape that broke (`scripts/run_ladder.sh`). Every router rung sets its
 exact `exp_matched`, so a run that silently sends fewer flits fails.
 
-`make ladder-unit` (`tb_top_unit`, no DUT; `[ladder] unit: all 8 rungs PASS`):
+`make ladder-unit` (`tb_top_unit`, no DUT; `[ladder] unit: all 14 rungs PASS`):
 
 | Rung | Test | What it proves |
 |---|---|---|
@@ -75,9 +77,15 @@ exact `exp_matched`, so a run that silently sends fewer flits fails.
 | 6 | `floonoc_unit_port_vif_test` | per-port vifs set from a generate loop at time 0 are found in build_phase and stay independent |
 | 7 | `floonoc_unit_loopback_test` | DUT-less loopback responder: 24 items, backpressure, in/out handshake counts |
 | 8 | `floonoc_unit_loopback_corrupt_test` | `corrupt_encode_idx` is caught by the stimulus checker |
+| 9 | `floonoc_unit_packet_loopback_test` | 3-flit packet through the sequence and the tracker: one packet, length 3, `last` on the wire |
+| 10 | `floonoc_unit_packet_gap_test` | valid low between flits of one packet; the tracker reports `gapped` (wire-measured) and the packet stays whole |
+| 11 | `floonoc_unit_packet_droplast_test` (negative) | `drop_last_idx` is caught: `stimulus mismatch` and a `PKT` closure error |
+| 12 | `floonoc_unit_packet_interleave_test` (negative) | two packets on one sequencer without the lock interleave; the tracker sees wrong lengths |
+| 13 | `floonoc_unit_packet_lie_test` | body flits whose `dst_id` differs from the head's pass through unchanged: the wire carries what was driven |
+| 14 | `floonoc_unit_packet_contig_test` (negative, zero time) | the tracker flags a `src_id` change inside a packet |
 
 `make ladder-router` (`tb_top`, single `floo_router`; then `run-negative`;
-`[ladder] router: all 7 rungs PASS`):
+`[ladder] router: all 12 rungs PASS`, then 6/6 negatives caught):
 
 | Rung | Test | What it proves |
 |---|---|---|
@@ -88,6 +96,11 @@ exact `exp_matched`, so a run that silently sends fewer flits fails.
 | 5 | `floonoc_rung5_contention_test` | three same-cycle input handshakes, three distinct Eject delivery cycles (asserted) |
 | 6 | `floonoc_rung6_passive_port_test` (`+eject_stub`) | Eject agent passive, driven by a wire-level stub in `tb_top` |
 | 7 | `floonoc_smoke_test` | full smoke incl. the concurrent phase |
+| 8 | `floonoc_rung7_two_flit_test` | 2-flit packet on one input: the lock opens on the head and closes on `last` |
+| 9 | `floonoc_rung8_gap_lock_test` | 6-flit packet with an 8-cycle gap, longer than both FIFOs, plus a West single flit to the same output: the lock holds across idle cycles and the competitor waits |
+| 10 | `floonoc_rung9_contend_test` | West and Eject send 4-flit packets to East in the same cycle: no interleave on East; the C_LOCK_STALL cover is checked |
+| 11 | `floonoc_rung10_lying_body_test` | head routes Eject to East, body flits name West, North and others: every flit leaves at the head's output (route lock) |
+| 12 | `floonoc_rung11_backpressure_test` | rung 8's packet with the sink ready 30% of cycles: 16 mid-packet stall cycles on East, lock held through them |
 
 ## Coverage implemented
 
@@ -120,7 +133,8 @@ DUT and are not observable from the interface.
 obj dir, logs and coverage file (`_5x5`), and the default stays the untagged
 2x2 bench. Every bound above the config header is derived (`NumRouters`,
 `MeshDiameter`, `NumLinks`, coordinate widths via `$clog2`), and the traffic
-comes from the topology helpers. Verified shapes: **2x2, 3x3, 4x4 and 5x5**. NM1–NM6 at 2x2 and 5x5 (SP2); 3x3
+comes from the topology helpers. Verified shapes: **2x2, 3x3, 4x4 and 5x5**. NM1–NM6 at 2x2 and 5x5 (SP2), and
+NM1–NM8 at 2x2 and 5x5 (multi-flit work); 3x3
 and 4x4 passed smoke and NM1–NM5 in the earlier sweep (pre-SP2 bench). Smoke
 above 2x2 uses `+mesh_num_random=60`; numbers are in
 [compatibility.md](compatibility.md).
@@ -168,7 +182,8 @@ runs.** Its antecedent is input-side backpressure. The smoke test cannot
 produce any: the 2x2 mesh holds 80 flit slots
 (`NumRouters * NumPorts * (InFifoDepth + OutFifoDepth)`), and smoke stimulus is
 serial with one flit outstanding. `C_IN_BACKPRESSURE`, the exact antecedent,
-reads 0 there, so smoke assertion coverage is 75% (3/4) by design.
+reads 0 there, so smoke assertion coverage is 75% (3/4) by design at SP2. The multi-flit work added
+`C_BLOCKED_BY_OPEN_PACKET`, which is 0 in single-flit runs, so the same smoke run now reads 3/5 (60%).
 `floonoc_mesh_hotspot_test +hs_fill` sends enough flits per source to fill
 every buffer on its path to a stalled target. Every source router then shows
 Eject-input backpressure (for example at 5x5 ring fill, 3–7 backpressured
@@ -246,6 +261,8 @@ catches it, the scoreboard does not".
 | NM4 | The XY model's expected direction for observed link hop #0 perturbed to the next direction (mod 4), in the scoreboard | `corrupt_hop_idx` (config_db, `env.sb`) | RM8 per-hop path check | `path violation` | **passing** (caught: `flit for R2(0,1) at R0(0,0) left North, XY model says East`) |
 | NM5 | One hotspot source's start delayed by one clock edge (stimulus path, not the DUT) | `late_src_idx` (field of `floonoc_mesh_neg_simul_test`) | RM10 simultaneity self-check | `simultaneity violated: source R<n>` | **passing** (caught at 2x2..5x5, e.g. `source R1's first flit hand-shook at t=95000, 1 cycle(s) after the earliest source (t=85000)`) |
 | NM6 | Router 0's first flit driven with dst x/y swapped while `sent_ap` publishes the intent (needs MeshX and MeshY >= 2; the test fatals otherwise) | `corrupt_encode_idx` (config_db, `env.ep_0.drv`) | per-agent stimulus checker (intent vs wire); the scoreboard stays blind | stimulus mismatch at port 0 + `matched=N mismatched=0` | **passing** (caught) |
+| NM7 | Last flit of a packet dropped on one link (`floonoc_mesh_neg_droplast_test`, plus a second packet from another router that stays blocked behind the open lock) | `drop_last_idx` (driver) | stimulus checker; per-link packet closure | `packet closure`, `stimulus mismatch at port 0`, `never delivered` | **passing** (caught at 2x2 and 5x5) |
+| NM8 | Scoreboard ignores the route lock for body flits (`floonoc_mesh_neg_locklie_test`) | `ignore_lock_idx` (config_db, `env.sb`) | RM1/RM8 at the output | `unexpected flit` / `never delivered` | **passing** (caught at 2x2 and 5x5) |
 
 Run with `make run-negative-mesh`, which inverts the pass criteria: a
 negative test that reports **no** `UVM_ERROR`, or that misses the expected
@@ -262,7 +279,7 @@ the exact failure it exists to disprove.
 `scripts/run_ladder.sh mesh` runs the rungs in order and stops at the first
 failure, so the rung that breaks names the shape. Each rung adds one shape
 over the rung below. Rungs 6-8 are the existing passive, smoke and hotspot
-tests, and the ladder ends with `make run-negative-mesh` (NM1-NM6).
+tests, and the ladder ends with `make run-negative-mesh` (NM1-NM8).
 
 | Rung | Test | Shape added |
 |---|---|---|
@@ -274,6 +291,11 @@ tests, and the ladder ends with `make run-negative-mesh` (NM1-NM6).
 | 6 | `floonoc_mesh_passive_test +ep0_stub` | `env.ep_0` passive, router 0 driven by a wire-level stub (see below) |
 | 7 | `floonoc_mesh_smoke_test` | full smoke sequence (RM1-RM8) |
 | 8 | `floonoc_mesh_hotspot_test +hs_mode=ring +hs_fill` | hotspot ring with Eject backpressure (RM10) |
+| 9 | `floonoc_mesh_rung9_pkt2_test` | 2-flit packet, one hop: the packet is contiguous on the link and at Eject |
+| 10 | `floonoc_mesh_rung10_pkt4_gap_test` | 4-flit packet, two hops, with an idle gap inside it: the gap is visible on each link (wire `gapped`) and the lock holds across it |
+| 11 | `floonoc_mesh_rung11_contend_test` | two 4-flit packets from R(0,0) and R(1,0) share the North link of R(1,0). A's flit 1 has crossed, then A has an 8-cycle gap before flit 2; B's head is accepted inside that gap and waits behind A's lock. Checked: no interleave on the shared link, B's head accepted after A's flit 1 and before A's flit 2, B's head crosses after A's last flit, A's packet gapped. `C_BLOCKED_BY_OPEN_PACKET` must be hit (run_ladder.sh) |
+| 12 | `floonoc_mesh_rung12_lying_body_test` | 4-flit packet over two hops whose body flits name other destinations: every hop follows the head's route (per-hop eff destination) |
+| 13 | `floonoc_mesh_rung13_bp_mid_pkt_test` | 4-flit packet with the Eject sink held for 6 cycles mid-packet: the packet stays whole and the lock holds through the stall |
 
 **Passive smoke** (`make run-passive-mesh`, rung 6). Shaped like the system
 bench of spec Section 9: `env.ep_0` is `UVM_PASSIVE` (monitor only), and
@@ -287,6 +309,36 @@ sets `has_vsqr = 0` and starts its port sequences directly on each active
 router's sequencer (`env.ep[r].sqr`, routers 1 to N-1), so it runs no virtual
 sequence.
 
+## Multi-flit packets (spec `docs/superpowers/specs/2026-11-15-multi-flit-packets-design.md`)
+
+Requirements this part adds, each checked by the named tests. Router rungs are
+named by their test (`floonoc_rung*`), the ladder position is in the table above.
+
+| Requirement | Where it is checked |
+|---|---|
+| Route lock: body flits follow the head's route, not their own `dst_id` | router `floonoc_rung10_lying_body_test`, router N6, mesh rung 12, mesh NM8, unit rung 13 |
+| Output atomicity: an output carries one packet at a time, no interleave | router `floonoc_rung9_contend_test`, mesh rung 11, tracker contiguity (unit rung 14; router and mesh trackers) |
+| Lock across idle cycles and backpressure | router `floonoc_rung8_gap_lock_test` and `floonoc_rung11_backpressure_test`, mesh rungs 10, 11 and 13; wire `gapped` and `stretched` counters |
+| Packet integrity: every packet ends with `last`, nothing dropped or left open | unit rung 11 (negative), router N5, mesh NM7 (closure at check_phase) |
+| Multi-flit random traffic | router mixed smoke (`+max_pkt_len=4 +pkt_gap_pct=20`, seeds 1..3); mesh mixed smoke and hotspot at 2x2 and 5x5 |
+
+Honest limits, found in two review rounds:
+
+- **The per-hop path check cannot see a body-flit lock failure by itself.** RM8 derives each link's
+  effective destination from that link's wire state, so a body flit re-routed by its own `dst_id` still
+  looks like a legal hop. What catches it is the Eject "unexpected flit" check, the hop-count completeness
+  check and the lying-body tests (unit rung 13, router `floonoc_rung10_lying_body_test`, mesh rung 12).
+- **The two-flit tests prove open and close only.** Router `floonoc_rung7_two_flit_test` and mesh rung 9
+  show that a packet opens and closes the lock once. They do not show that the lock holds under contention;
+  the contention and gap tests do that.
+- **Lock covers are checked in named tests only.** Router `C_LOCK_STALL` is required by
+  `floonoc_rung8_gap_lock_test`, `floonoc_rung9_contend_test` and `floonoc_rung11_backpressure_test`: a zero
+  count fails them. Mesh `C_BLOCKED_BY_OPEN_PACKET` is required by mesh rung 11 through `scripts/run_ladder.sh`,
+  and only at FIFO depth 2 (known_issues KI-14). No other test checks either cover.
+- **The mesh cover is an input-FIFO-full proxy** (KI-14), not a direct observation of the lock.
+- **The trackers see the wire, not the sequence.** A dropped `last` shows up as a stimulus mismatch (intent
+  vs wire) and as a closure error at check_phase, not as a contiguity error.
+
 ## Deferred ideas (do not implement without spec backing)
 
 - Output **data** stability under stall — upstream deliberately keeps the
@@ -297,7 +349,6 @@ sequence.
   behavior, not documented as a router-level guarantee.
 - Credit-counter range checks — credits are inert in `VcNaive`
   (`credit_o` constant 1); becomes meaningful only with `VcCredit`.
-- Multi-flit packets / route-lock behavior (A2 relaxation).
 - Zero-latency/min-latency bounds — microarchitectural timing, not spec.
 
 ## Next-milestone candidates (smallest high-value expansion)
@@ -305,6 +356,5 @@ sequence.
 1. `NumVirtChannels = 2` (`VcNaive`): exercises the real VC arbiter path
    (`gen_single_phys` in `floo_vc_arbiter`), extends the interface to
    per-VC valid/ready — modest TB change, large new-RTL coverage.
-2. Multi-flit wormhole packets: relaxes A2, adds packet-level scoreboard.
-3. `IdTable` routing config: exercises `addr_decode` path with a real
+2. `IdTable` routing config: exercises `addr_decode` path with a real
    route map.

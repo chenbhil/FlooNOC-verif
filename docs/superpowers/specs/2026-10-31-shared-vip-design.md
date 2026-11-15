@@ -220,9 +220,9 @@ Spec approved 2026-10-31.
   NI↔router wires (`port_vif` set by the system top), `check_src_id` per the NI's id encoding, mesh scoreboard + RM8
   checking the network in isolation, plus an end-to-end AXI scoreboard owned by the system bench. Needs its own
   brainstorm (AXI VIP choice, chimney config, how flit-level and AXI-level checks relate).
-- **Multi-flit packets and wormhole atomicity.** Every flit today is a single-flit packet (`hdr.last = 1`, A2), so the
-  wormhole lock (output held to one input until `last`, other inputs see `ready = 0`) is never exercised. Needs
-  multi-flit stimulus plus a check that a packet's flits leave an output back to back.
+- **Multi-flit packets and wormhole atomicity: DONE** on `feat/multi-flit-packets` (not merged). The wormhole lock
+  (output held to one input until `last`, other inputs see `ready = 0`) is exercised by the unit, router and mesh
+  ladders, with the checks and results in `docs/superpowers/specs/2026-11-15-multi-flit-packets-design.md`.
 - Section 7 (vertical reuse), then its bind tap.
 - The bench SVA (`floonoc_router_sva`, `floonoc_mesh_router_sva`) checks handshake protocol only, no routing, so it
   does not duplicate the XY model. Sharing one SVA module between the benches is a possible later step.

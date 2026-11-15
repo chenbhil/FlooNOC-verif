@@ -53,10 +53,10 @@ make lint          # Verilator lint-only; zero unwaived warnings
                    #   (waivers documented in docs/waiver_register.md)
 make build         # compile the UVM smoke test (~40 s)
 make run           # execute; nonzero exit on any UVM error
-make run-negative  # 4 fault-injection self-tests that MUST fail with the
+make run-negative  # 6 fault-injection self-tests that MUST fail with the
                    #   expected diagnostic (proves checkers aren't vacuous)
-make ladder-unit   # 8 unit rungs of the shared VIP (no DUT), stop at first failure
-make ladder-router # 7 router rungs (+ run-negative), stop at first failure
+make ladder-unit   # 14 unit rungs of the shared VIP (no DUT), stop at first failure
+make ladder-router # 12 router rungs (+ run-negative), stop at first failure
 make waves         # FST tracing -> waves/tb_top.fst (auto-retry, KI-1)
 make waves-vcd     # deterministic VCD fallback -> waves/tb_top.vcd
 make cov           # coverage report split into FUNCTIONAL / ASSERTION / CODE
@@ -89,9 +89,9 @@ make sources
 make lint-mesh          # UVM-free elaboration of the mesh RTL
 make build-mesh         # compile tb_top_mesh + floonoc_mesh_tb_pkg
 make run-mesh           # positive smoke test (expects TEST PASSED)
-make run-negative-mesh  # 6 fault injections, each must be caught
+make run-negative-mesh  # 8 fault injections, each must be caught
 make run-passive-mesh   # router 0's Eject port passive, wire-level stub drives it
-make ladder-mesh        # 8 mesh rungs + run-negative-mesh, stop at first failure
+make ladder-mesh        # 13 mesh rungs + run-negative-mesh, stop at first failure
 make cov-mesh           # functional / assertion / code coverage split
 ```
 
@@ -103,6 +103,19 @@ every mesh target; non-default values tag the obj dir, logs and coverage file
 make build-mesh MESH_X=5 MESH_Y=5          # also MESH_IN_FIFO_DEPTH / MESH_OUT_FIFO_DEPTH
 make run-mesh   MESH_X=5 MESH_Y=5 PLUSARGS=+mesh_num_random=60
 make run-negative-mesh MESH_X=5 MESH_Y=5
+```
+
+Multi-flit packets (opt-in). By default every packet is one flit. Two plusargs
+turn on packets, in the router and mesh smoke tests and in the hotspot:
+
+- `+max_pkt_len=N`: each packet has 1..N flits (N in 1..64; out of range is a
+  fatal error).
+- `+pkt_gap_pct=P`: per body flit, a P% chance of a 1..3 cycle idle gap inside
+  the packet (P in 0..100).
+
+```sh
+make run PLUSARGS="+max_pkt_len=4 +pkt_gap_pct=20 +verilator+seed+1"        # router
+make run-mesh PLUSARGS="+max_pkt_len=4 +pkt_gap_pct=20 +verilator+seed+1"   # mesh 2x2
 ```
 
 Hotspot test: S routers at distance d from a target T each send K flits to T

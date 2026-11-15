@@ -211,6 +211,10 @@ flits during the hold. K = In + Out + 1 = 5 gives four-way stall in every run.
 (This section is about the **smoke** test. The hotspot `+hs_fill` runs make
 the assertion live and read 100%; see above.)
 
+(Note from the multi-flit work: the mesh now has five covers, the SP2 four plus `C_BLOCKED_BY_OPEN_PACKET`.
+A default smoke run hits the same three covers and reads 3/5 = 60%; the 75% above is 3 of the old 4. The
+multi-flit results section has the current numbers.)
+
 `A_IN_VALID_STABLE` (the TB must hold `valid_in` stable until the DUT takes
 the flit) is **vacuous in the smoke configuration**. Its antecedent is input-side
 backpressure, and the mesh cannot produce any at this traffic level:
@@ -247,6 +251,115 @@ Two checks were additionally proven live by mutation rather than by argument:
   `A_OUT_QUIET_IN_RESET` at t=5 ns, `A_OUT_VALID_STABLE` at t=145 ns,
   `A_IN_VALID_STABLE` at t=85 ns (antecedent mutated, since its natural
   antecedent never occurs — see above).
+
+## Results: multi-flit packets (Verilator 5.052, 2026-11-15)
+
+Branch `feat/multi-flit-packets` (not merged). Design: `docs/superpowers/specs/2026-11-15-multi-flit-packets-design.md`.
+Every number here was measured on this tree, in the commands listed. Default runs use no new plusargs. Mixed runs use
+`+max_pkt_len=4 +pkt_gap_pct=20`.
+
+### Regression proof (default runs)
+
+| Check | Result | Command |
+|---|---|---|
+| Trace gate, router | **IDENTICAL (10 lines)**; baseline not re-recorded | `./scripts/trace_gate.sh check router` |
+| Trace gate, mesh | **IDENTICAL (15 lines)** | `./scripts/trace_gate.sh check mesh` |
+| Router smoke | **52/52/52**, 0 mismatches, 0 UVM warnings, 0 errors | `make run` |
+| Mesh 2x2 smoke | **30/30/30**, hops **40 = XY model**, 0 path violations, `link_cg` 100% (8 links), `flit_cg` 85.7% | `make run-mesh` |
+| Mesh 5x5 smoke | **102/102/102**, hops **188 = XY model**, `link_cg` 100% (80 links), `flit_cg` 22.9% | `make run-mesh MESH_X=5 MESH_Y=5` |
+| Mesh 5x5 hotspot ring + fill | **104/104/104**, 17 "compared nothing" warnings (KI-12), `[LAT]` (10 lines) identical to `logs/baseline/mesh5_hotspot_ring_fill_sp2.log` | `make run-mesh MESH_X=5 MESH_Y=5 TEST=floonoc_mesh_hotspot_test PLUSARGS="+hs_mode=ring +hs_fill"` |
+| Passive mesh | **6/6** (2x2), **48/48** (5x5) matched | `make run-passive-mesh`, `make run-passive-mesh MESH_X=5 MESH_Y=5` |
+| Lint | zero unwaived warnings, router and mesh | `make lint`, `make lint-mesh` |
+
+The passive and hotspot checks were run again after the final edit. The passive counts were already measured on
+the merged tree.
+
+### Ladders and negatives
+
+| Suite | Result | Command |
+|---|---|---|
+| Unit ladder | **14/14 rungs PASS** (rungs 9-14 new) | `make ladder-unit` |
+| Router ladder | **12/12 rungs PASS**, then negatives **6/6 caught** (N5 dropped last, N6 lock ignored by the scoreboard) | `make ladder-router` |
+| Mesh 2x2 ladder | **13/13 rungs PASS**, then negatives **8/8 caught** (NM7 dropped last, NM8 lock ignored) | `make ladder-mesh` |
+| Mesh 5x5 ladder | **13/13 rungs PASS**, then negatives **8/8 caught** | `make ladder-mesh MESH_X=5 MESH_Y=5` |
+
+Rung 11 (mesh, shared link contention) proves that the second packet's head is accepted during the first packet's
+8-cycle idle gap. Its times, from `logs/run_floonoc_mesh_rung11_contend_test.log` (2x2) and
+`logs/run_floonoc_mesh_rung11_contend_test_5x5.log` (5x5), are the same at both sizes:
+
+| Event (shared link R(1,0).North or the router input) | Time (ps) |
+|---|---|
+| A's flit 1 crosses the shared link | 135000 |
+| B's head accepted at the router (Eject input of R(1,0)) | 145000 |
+| A's flit 2 crosses the shared link (after the 8-cycle gap) | 225000 |
+| A's last flit crosses | 235000 |
+| B's head crosses the shared link | 245000 |
+
+B's head lands between A's flit 1 and flit 2, so it really waits behind A's lock. The rung also checks
+`C_BLOCKED_BY_OPEN_PACKET` (8 hits at both sizes).
+
+### Mixed traffic (`+max_pkt_len=4 +pkt_gap_pct=20`)
+
+Router (`make run PLUSARGS="+max_pkt_len=4 +pkt_gap_pct=20 +verilator+seed+N +verilator+rand+reset+2"`):
+
+| Seed | Flits / packets (multi) | Matched | Hops | In-side gapped / stretched | Out-side gapped / stretched | `pkt_cg` | `flit_cg` |
+|---|---|---|---|---|---|---|---|
+| 1 | 129 / 51 (39) | 129/129 | n/a | 18 / 22 | 15 / 19 | 81.8% | 73.0% |
+| 2 | 136 / 53 (40) | 136/136 | n/a | 15 / 19 | 8 / 23 | 78.8% | 73.0% |
+| 3 | 129 / 52 (40) | 129/129 | n/a | 16 / 18 | 11 / 18 | 81.8% | 67.6% |
+
+Mesh 2x2 (`make run-mesh PLUSARGS="+max_pkt_len=4 +pkt_gap_pct=20 +verilator+seed+N"`):
+
+| Seed | Flits / Eject packets (multi) | Matched | Hops (= XY model) | Eject gapped / stretched | Link packets (multi), gapped | `pkt_cg` | `flit_cg` |
+|---|---|---|---|---|---|---|---|
+| 1 | 70 / 30 (20) | 70/70 | 93 | 6 / 11 | 40 (27), 10 | 83.3% | 85.7% |
+| 2 | 66 / 30 (21) | 66/66 | 93 | 5 / 13 | 44 (30), 7 | 83.3% | 85.7% |
+| 3 | 78 / 30 (22) | 78/78 | 105 | 5 / 14 | 40 (30), 9 | 83.3% | 85.7% |
+
+Mesh 5x5:
+
+| Seed | Flits / Eject packets (multi) | Matched | Hops (= XY model) | Eject gapped / stretched | `pkt_cg` | `flit_cg` |
+|---|---|---|---|---|---|---|
+| 1 | 242 / 102 (72) | 242/242 | 452 | 20 / 38 | 56.2% | 22.5% |
+| 2 | 255 / 102 (79) | 255/255 | 464 | 20 / 39 | 52.1% | 21.9% |
+| 3 | 259 / 102 (78) | 259/259 | 456 | 27 / 47 | 54.2% | 22.3% |
+
+Hotspot ring + fill, mixed (`make run-mesh [MESH_X=5 MESH_Y=5] TEST=floonoc_mesh_hotspot_test PLUSARGS="+hs_mode=ring +hs_fill +max_pkt_len=4 +pkt_gap_pct=20"`):
+
+| Size | Flits / packets (multi) | Matched | Hops | `[LAT]` per packet (head accept to last delivery) | Lock-cover hits |
+|---|---|---|---|---|---|
+| 2x2 | 18 / 9 (8) | 18/18 | 18 = XY | 1 hop: n=9, min 7, avg 42.7, max 53 | `C_BLOCKED` 5 |
+| 5x5 | 104 / 49 (36) | 104/104 | 208 = XY | 2 hops: n=49, min 28, avg 75.4, max 128 | `C_BLOCKED` 332 |
+
+The hotspot `[LAT]` is now per packet. With single-flit traffic it is the old per-flit number (see the
+default hotspot row above).
+
+### Lock covers and coverage, default vs mixed
+
+Measured with `make run` / `make run-mesh` followed by `make cov` / `make cov-mesh` (`make cov` reads the last run's
+coverage file). The mixed rows were run with the same commands and the plusargs above, seed 1 (router `+verilator+rand+reset+2`).
+The mesh cov targets do not run the simulation: they report the coverage file of the last `run-mesh`.
+
+| Measure | Router default | Router mixed | Mesh 2x2 default | Mesh 2x2 mixed | Mesh 5x5 default |
+|---|---|---|---|---|---|
+| Functional, `flit_cg` (headline) | 73.0% (52 flits) | 73.0% (129 flits) | 85.7% (30 flits) | 85.7% (70 flits) | 22.9% (102 flits) |
+| Functional, pooled covergroups (`make cov`) | 57.1% (40/70) | 77.1% (54/70) | 88.9% (32/36) | 87.0% (47/54) | 31.0% (237/765) |
+| Packet covergroup, `pkt_cg` | 39.4% (52 pkts, single flit) | 81.8% (51 pkts, 39 multi) | n/a (single flit) | 83.3% (30 pkts, 20 multi) | n/a |
+| Assertion covers (`make cov`) | 3/4 = 75% | 4/4 = 100% | 3/5 = 60% | 4/5 = 80% | 3/5 = 60% |
+| Lock cover hits | `C_LOCK_STALL` 0 | `C_LOCK_STALL` 9 | `C_BLOCKED_BY_OPEN_PACKET` 0 | 1 | 0 |
+| DUT line coverage (`make cov`) | 48.9% (44/90) | 48.9% (44/90) | 48.9% (44/90) | 48.9% (44/90) | not reported in this round |
+
+Notes on the table:
+
+- The router `C_LOCK_STALL` count is from the coverage file (`DA` line 90 of `floonoc_router_sva.sv`): 0 in the default
+  run, 9 in the mixed seed 1 run. The router tests `floonoc_rung8_gap_lock_test`, `floonoc_rung9_contend_test` and `floonoc_rung11_backpressure_test` fail if it is 0 (see verification_plan).
+- The mesh assertion headline dropped from the old 3/4 to 3/5 because `C_BLOCKED_BY_OPEN_PACKET` is now a fifth cover.
+  Both headline numbers have `C_IN_BACKPRESSURE` at 0 by design (see the mesh assertion section above).
+  The default 2x2 run hits `C_IN_HANDSHAKE`, `C_OUT_HANDSHAKE` and `C_OUT_BACKPRESSURE` only.
+- The 2x2 `C_BLOCKED_BY_OPEN_PACKET` hits in the mixed smoke are 1 (seed 1), 0 (seed 2) and 1 (seed 3). Serial traffic rarely holds an input long enough. The directed rung 11 and the hotspot give the
+  real witnesses (8 hits at both sizes in rung 11).
+- The 5x5 mixed smoke runs were not put through `make cov-mesh`; the 5x5 mixed numbers are the run-log numbers above.
+- `pkt_cg` and the functional totals are not comparable with each other: `make cov` pools every covergroup.
 
 ## UVM features proven in this setup
 

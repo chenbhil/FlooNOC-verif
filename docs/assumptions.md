@@ -21,20 +21,23 @@ equivalent input-data assertion exists upstream but is commented out.
 is selected — valid may then be retracted (upstream guards its
 assertions accordingly).
 
-## A2 — Single-flit packets (`hdr.last = 1`) are legal and self-contained
+## A2: Every packet ends with `hdr.last`; body flits repeat the head's header
 
-**Assumption:** Every injected flit carries `hdr.last = 1`, forming a
-1-flit packet; the wormhole route lock (`floo_route_select.sv`,
-`LockRouting`, lines 200–228) therefore opens and closes per flit and
-never couples consecutive transactions.
+**Assumption:** A packet is a run of flits on one port ending with the first flit that has `hdr.last = 1`. The
+flit after a `last` flit (or the first flit after reset) is a head. In normal traffic every body flit repeats the
+head's `src_id` and `dst_id`. An input never interleaves two packets. Single-flit packets (`hdr.last = 1` on every
+flit) are the default; multi-flit packets are opt-in (`+max_pkt_len`).
 
-**Basis:** `LockRouting` locks the selected route "until the `last` flag
-is received" (source comment, line 17–19). With `last` always 1, the
-lock never persists across flits. Upstream's router TB also terminates
-every packet with `last`.
+**Basis:** `LockRouting` locks the selected route "until the `last` flag is received" (`floo_route_select.sv`,
+source comment, lines 17-19). The route lock and the output arbiter therefore couple consecutive flits of one
+packet, and the checks in verification_plan.md (multi-flit section) prove that they do so as intended.
 
-**Invalidated if:** multi-flit packets are introduced — then per-packet
-(not per-flit) ordering and route locking must be modeled.
+**Body flits are routed by the lock, not by their own `dst_id`.** The benches use a directed "lying body" test per
+level (unit 13, router `floonoc_rung10_lying_body_test`, mesh rung 12) to show this, since normal traffic cannot
+tell the two apart.
+
+**Invalidated if:** a flit with `hdr.last` cleared is accepted outside a packet (a packet that never closes),
+or the router's lock is changed so that body flits are routed per flit.
 
 ## A3 — Outputs are quiescent during reset
 
@@ -50,10 +53,12 @@ reset-behavior statement, so this is a local (low-risk) inference.
 **Invalidated if:** upstream ever registers `valid_o` with a non-zero
 reset value.
 
-## A4 — Ordering guarantee is per (input port -> output port) pair only
+## A4: Ordering guarantee is per (input port -> output port) pair, per packet
 
 **Assumption:** Flits accepted on input `i` destined to output `o` are
-delivered at `o` in acceptance order. No ordering is assumed between
+delivered at `o` in acceptance order. With multi-flit packets this is stated per packet: the flits of one packet
+are delivered together and in order, and the packet's destination is the head's `dst_id` (the route lock keeps
+every body flit on that route). No ordering is assumed between
 flits from different inputs, even to the same output.
 
 **Basis:** The per-input path is a FIFO (`stream_fifo_optimal_wrap`)
@@ -64,7 +69,8 @@ upstream does not document as fair-ordered — so we deliberately do not
 check it.
 
 **Invalidated if:** multiple VCs/physical channels are enabled (per-pair
-traffic could then interleave across channels).
+traffic could then interleave across channels), or the output arbiter lets two packets interleave on one output
+(the wormhole lock is what keeps a packet whole; see A2).
 
 ## A5 — `hdr.src_id` is opaque payload at router scope
 
@@ -119,15 +125,16 @@ independently from three properties of this configuration:
    sequence of routers and ports.
 2. At every stage between them the storage is FIFO: the per-input
    `stream_fifo` (`InFifoDepth`) and the per-output fifo (`OutFifoDepth`).
-3. `hdr.last == 1` on every flit, so the wormhole route lock opens and
-   closes per flit and cannot interleave a packet.
+3. The wormhole route lock keeps a packet on one route from its head to its `last` flit (A2), so a packet's flits
+   cannot take different routes, and the output arbiter keeps one packet per output at a time, so two packets of
+   the same pair cannot interleave.
 
-Nothing on that path can reorder two same-pair flits relative to each other.
-Cross-pair ordering is deliberately NOT assumed, exactly as in A4.
+Nothing on that path can reorder two same-pair flits relative to each other. Cross-pair ordering is deliberately
+NOT assumed, exactly as in A4. Per packet, the mesh scoreboard checks in-order delivery with the head's
+`dst_id` as the expected destination (RM6 with packets, verified by the multi-flit rungs).
 
-**Invalidated if:** routing becomes adaptive or source-routed, a stage
-between two same-pair flits stops being FIFO, or multi-flit packets are
-introduced (`hdr.last == 0`).
+**Invalidated if:** routing becomes adaptive or source-routed, a stage between two same-pair flits stops being
+FIFO, or the route lock or the output lock stops holding a packet across its flits.
 
 ### A5-M — `hdr.src_id` survives every hop
 

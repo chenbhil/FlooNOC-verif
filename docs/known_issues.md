@@ -234,3 +234,51 @@ low. Class and virtual-interface NBAs (the VIP driver) are unaffected.
 Workaround in the bench: `tb_top`'s `+eject_stub` keeps `valid_in` high across
 the two back-to-back flits and only changes the data, then drops it once after
 the loop. Do not "simplify" that back to a per-flit deassert/reassert.
+
+## KI-12: "compared nothing" UVM warnings in directed rungs and the hotspot (by design, pre-existing)
+
+**Status:** expected output, not a checker failure. Since SP2 the stimulus checker
+(`floonoc_stim_checker`) prints `compared nothing (no flit was driven on this port)`
+as a UVM warning for every active port that drove no flit in the run. Directed
+mesh rungs leave most routers idle, so they print it: 4 per 2x2 rung, 25 per 5x5
+rung. The 5x5 hotspot prints 17. The same 17 appear at the SP2 head (`68540aa`).
+
+Smoke, passive and trace runs print none. The statement "0 UVM warnings" in
+passing runs is therefore true only for those runs. Any new bench step that
+adds an idle active port adds this warning; it does not count as a failure.
+
+## KI-13: Router assertion-cover headline is 3/4 in the default smoke (C_LOCK_STALL)
+
+**Status:** by design. The single-router SVA cover `C_LOCK_STALL` (another input
+requests an output while its owner is mid-packet) needs multi-flit contention.
+Default smoke traffic is single-flit, so the cover is never hit and `make cov`
+reads assertion coverage 3/4 (75%) in a default run.
+
+The cover is checked, not passive: ladder rungs 8, 9 and 11 (multi-flit, gap,
+contention) fail if its hit counter is 0. Breaking the counter makes all three
+fail. Under `+max_pkt_len=4 +pkt_gap_pct=20` (seed 1, with `+verilator+rand+reset+2`) it is hit 9 times, and the mixed run reads 4/4. The 3/4 headline is
+therefore a property of the default run, not a hole to close by deleting the cover.
+
+## KI-14: Mesh C_BLOCKED_BY_OPEN_PACKET is an input-FIFO-full proxy and depends on FIFO depth
+
+**Status:** known limit of the cover, documented in `floonoc_mesh_router_sva.sv`.
+The cover fires when an input is held (valid, not accepted) while another source
+owns the output it requests. In practice that means its input FIFO is full. It is
+therefore a witness for the lock, not a direct lock observation: with the default
+input FIFO depth of 2 the requester fills within two cycles of the lock being held,
+and a deeper FIFO can absorb the wait so the cover stays at 0 while the lock still
+works.
+
+Rung 11 (the contention rung) requires hits > 0 at depth 2. The mesh assertion headline is 3/5 in a default run (60%): the fifth cover, `C_BLOCKED_BY_OPEN_PACKET`, is 0 in single-flit traffic, and `C_IN_BACKPRESSURE` is 0 by design (see the mesh section of compatibility.md). `scripts/run_ladder.sh`
+prints a skip line instead of stopping when `MESH_IN_FIFO_DEPTH` is set to any
+other value. The per-hop path check and the Eject "unexpected flit" check do not
+depend on depth.
+
+## KI-15: cp_len five_up bin is unreachable at +max_pkt_len=4 (coverage ceiling)
+
+**Status:** stimulus limit. The packet-length bin `five_up` ([5:$]) of `cp_len`
+and the matching row of the `x_len_hops` cross can only be hit with
+`+max_pkt_len >= 5`. Under the documented `+max_pkt_len=4` the coverpoint tops out
+at 3 of 4 bins (75%), and the cross at 3 of 4 rows. Read the mixed-traffic
+percentages against that ceiling. The bin is kept on purpose: deleting it would
+hide the fact that length 5 and up is never generated at that setting.

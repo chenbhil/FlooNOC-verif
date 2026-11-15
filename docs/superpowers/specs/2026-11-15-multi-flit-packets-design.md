@@ -2,6 +2,10 @@
 
 Date: 2026-11-15. Branch: `feat/multi-flit-packets` (off `main` = SP2 head `68540aa`).
 
+Status: implemented on `feat/multi-flit-packets` (VIP, unit, router and mesh tracks, two review rounds, measured
+on Verilator 5.052). Not merged to `main`, not pushed. Measured results: `docs/compatibility.md`, coverage and
+test matrices: `docs/verification_plan.md`, open limits: `docs/known_issues.md` KI-12 to KI-15.
+
 ## 1. Goal
 
 Every flit the benches send today is a one-flit packet (`hdr.last = 1`, assumption A2). The DUT's wormhole
@@ -76,7 +80,8 @@ that order, with checks that would fail if either mechanism were broken.
 - Groups flits into packets by `last`. Checks, each an `uvm_error("PKT", ...)`:
   - **contiguity**: within a packet `src_id` does not change;
   - **closure**: at `check_phase` no packet is open (a head was seen without its `last`).
-- Publishes `floonoc_packet_obs` (new small `uvm_object`: head item, `len`, `t_head`, `t_last`, `gapped`) on
+- Publishes `floonoc_packet_obs` (new small `uvm_object`: head item, `len`, `t_head`, `t_last`, `gapped`,
+  `stretched`) on
   `pkt_ap` when a packet closes. Counters `n_packets`, `n_multi`, `max_len` for reports and rung asserts.
 
 ### 4.6 `floonoc_stim_checker` (unchanged code)
@@ -114,7 +119,7 @@ It calls `same_flit`, which now includes `last`, so a dropped `last` is a `stimu
 - One new `cover` per bench: an input is `valid && !ready` while its requested output is mid-packet for another
   input. Implemented on signals the bench already has access to; no vendor RTL edits.
 - Coverage (packet-level, fed from output-side trackers): length bins `1`, `2`, `[3:4]`, `[5:$]`; length x
-  output port (router) / length x hop count (mesh); `gapped` yes/no. New covergroups only, so existing
+  output port (router) / length x hop count (mesh); `gapped` yes/no and `stretched` yes/no. New covergroups only, so existing
   percentages do not move in default runs. Verilator constraint: no coverpoint may reference an enclosing class
   member (see the header of `tb/coverage/floonoc_cov.sv`).
 
@@ -124,7 +129,7 @@ It calls `same_flit`, which now includes `last`, so a dropped `last` is a `stimu
 |---|---|---|
 | unit | item `last` round trip; clone copies new fields | encode/decode |
 | unit | loopback 3-flit packet, tracker counts 1 packet len 3 | sequence + tracker |
-| unit | loopback with gaps: `valid` low mid-packet, tracker `gapped` | driver gap |
+| unit | loopback with gaps: `valid` low mid-packet, tracker `gapped` (wire-measured) | driver gap |
 | unit | negative: `drop_last_idx` -> `stimulus mismatch` and `PKT` closure error (caught, counted) | checkers live |
 | unit | negative: two `no_lock` packets on one sequencer interleave -> tracker sees wrong lengths | lock matters |
 | router | 2-flit packet, one input | lock opens/closes |
@@ -148,7 +153,9 @@ With no new plusargs:
 - Router smoke 52/52; unit ladder and router ladder pass with their existing rungs; N1-N4 caught.
 - Mesh 2x2 smoke 30/30/30 hops 40; 5x5 102/102/102 hops 188; passive 6/6 and 48/48; `ladder-mesh` existing rungs;
   NM1-NM6 caught; 5x5 hotspot ring+fill `[LAT]` identical to `logs/baseline/mesh5_hotspot_ring_fill_sp2.log`.
-- 0 UVM warnings/errors in passing runs; lint clean for all tops.
+- 0 UVM errors and fatals in passing runs; lint clean for all tops. UVM warnings: the smoke, passive and trace
+  runs print none; the directed rungs and the hotspot print the stimulus checker's "compared nothing" warning for
+  each active port that drove no flit (known_issues KI-12).
 
 ## 7. Documentation
 
@@ -162,3 +169,20 @@ With no new plusargs:
 ## 8. Out of scope
 
 xezim runs (follow once Verilator is green), virtual channels, collective operations, a packet-level driver API.
+
+## 9. Deviations accepted during the build
+
+- **Router plusargs are read in the test.** `floonoc_smoke_test` reads `+max_pkt_len` and `+pkt_gap_pct` in its
+  `build_phase`, range-checks them as the mesh test does (1..64 and 0..100, fatal outside), and hands them to
+  `floonoc_smoke_seq`. The router env has no packet config object, and no VIP component reads the knobs, so the
+  spec's "through the env cfg" is kept only for the mesh.
+- **`gapped` and `stretched` are two measures, not one.** `gapped` is wire-measured (the monitor counts clocks with
+  valid low, stamped as `idle_before`), so backpressure does not count. `stretched` is handshake spacing above 1.5
+  clocks, idle or backpressure. Sections 4.5, 4.10 and 5 were written before this split; the split came from the
+  VIP review. `gapped` implies `stretched` only when `clk_period` is set.
+- **Hotspot packet lengths are truncated at the end of a source's budget.** Each source still sends K flits (the
+  `+hs_fill` arithmetic depends on K), so its last packet can be shorter than the length drawn for it.
+- **Hotspot `[LAT]` is per packet.** It is head accept to last-flit delivery, not per flit. With single-flit traffic
+  the value is the old per-flit number, and the 5x5 ring + fill baseline is unchanged line for line.
+- **Rung 11 starts B after A's flit 1, not after A's head.** Starting after the head put B's head at the same edge
+  as A's flit 1, so the gap window could not be checked. The gap before A's flit 2 is 8 cycles.
