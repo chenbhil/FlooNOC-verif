@@ -6,8 +6,19 @@
 // sent on its own input port's sequencer. The directed and random phases are
 // SERIAL (one flit in flight); the concurrent phase has several in flight.
 // N-test injection indices must land in the directed phase.
-// n_sent counts every flit handed to a driver; the test derives its expected
-// match count from it.
+// n_sent counts every FLIT handed to a driver (a packet of L flits adds L);
+// n_pkts_sent counts packets (one per send() call). The test derives its
+// expected match count from n_sent and cross-checks the scoreboard's
+// wire-derived packet count against n_pkts_sent.
+//
+// Multi-flit (opt-in): with max_pkt_len > 1 every send() draws the packet
+// length uniformly from 1..max_pkt_len and, for length > 1, sends the item as
+// the head of a floonoc_packet_seq (bodies repeat the head's header, random
+// payloads, gap probability pkt_gap_pct per body flit). With the default
+// max_pkt_len = 1 send() takes exactly today's single-item path and draws
+// nothing extra, so default runs (and the trace gate) are unchanged. The two
+// knobs are set by the test from +max_pkt_len / +pkt_gap_pct; rung sequences
+// built on this class keep the defaults.
 // -----------------------------------------------------------------------------
 class floonoc_smoke_seq extends uvm_sequence;
 
@@ -22,6 +33,10 @@ class floonoc_smoke_seq extends uvm_sequence;
 
   // Flits actually handed to a driver (counted in send()).
   int unsigned n_sent = 0;
+  int unsigned n_pkts_sent = 0;
+
+  int unsigned max_pkt_len = 1;
+  int unsigned pkt_gap_pct = 0;
 
   // src_port, dst_x, dst_y — each row justified in docs/verification_plan.md.
   // Directions: North=0 East=1 South=2 West=3 Eject=4; router at (1,1).
@@ -66,10 +81,39 @@ class floonoc_smoke_seq extends uvm_sequence;
       `uvm_fatal("SEQ", $sformatf("port %0d(%s) is passive in this env; it cannot inject",
                                   it.src_port, dir_name(it.src_port)))
     end
+    n_pkts_sent++;
+    if (max_pkt_len > 1) begin
+      int unsigned len = $urandom_range(max_pkt_len, 1);
+      if (len > 1) begin
+        send_packet(it, len);
+        return;
+      end
+    end
     n_sent++;
     s = floonoc_port_send_seq::type_id::create($sformatf("send_%s", it.get_name()));
     s.items.push_back(it);
     s.start(p_sequencer.sqr[it.src_port], this);
+  endtask
+
+  // Send `it` as the head of a len-flit packet on its input port; returns
+  // after the last flit's handshake. Optional per-flit gaps / payloads and the
+  // lying body (body_dst[k] = dst_id of flit k+1) as in floonoc_packet_seq.
+  // Counts flits but NOT the packet (send() counts that).
+  task send_packet(floonoc_router_flit_item it, int unsigned len, int unsigned gap_pct = 0,
+                   int unsigned gaps[$] = '{}, xy_id_t body_dst[$] = '{});
+    floonoc_packet_seq ps;
+    if (p_sequencer.sqr[it.src_port] == null) begin
+      `uvm_fatal("SEQ", $sformatf("port %0d(%s) is passive in this env; it cannot inject",
+                                  it.src_port, dir_name(it.src_port)))
+    end
+    n_sent += len;
+    ps = floonoc_packet_seq::type_id::create($sformatf("pkt_%s", it.get_name()));
+    ps.proto    = it;
+    ps.len      = len;
+    ps.gap_pct  = (gap_pct != 0) ? gap_pct : pkt_gap_pct;
+    ps.gaps     = gaps;
+    ps.body_dst = body_dst;
+    ps.start(p_sequencer.sqr[it.src_port], this);
   endtask
 
   // Start several flits on DIFFERENT ports in the same clock cycle.

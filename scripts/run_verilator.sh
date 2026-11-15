@@ -8,7 +8,7 @@
 #   run_verilator.sh run-test <test> [+plusargs]
 #                                          - run any positive router test
 #                                            (expects PASS)
-#   run_verilator.sh run-neg <test> <re> [<re2>]
+#   run_verilator.sh run-neg <test> <re> [<re2> ...]
 #                                          - run negative test (expects a
 #                                            controlled FAIL matching <re>
 #                                            and, if given, also <re2>)
@@ -332,12 +332,17 @@ case "${1:-}" in
       echo "[verilator] run-neg FAILED: $TESTNAME did not report expected diagnostic /$EXPECT_RE/" >&2
       exit 1
     fi
-    EXPECT_RE2="${4:-}"
-    if [[ -n "$EXPECT_RE2" ]] && ! grep -Eq "$EXPECT_RE2" "$NEG_LOG"; then
-      echo "[verilator] run-neg FAILED: $TESTNAME did not also report /$EXPECT_RE2/" >&2
-      exit 1
-    fi
-    echo "[verilator] run-neg PASS: $TESTNAME failed as intended with /$EXPECT_RE/${EXPECT_RE2:+ and /$EXPECT_RE2/} (log: $NEG_LOG)"
+    # Any further patterns (argument 4 onward) must each also be reported.
+    EXTRA_RES=("${@:4}")
+    for EXPECT_RE2 in ${EXTRA_RES[@]+"${EXTRA_RES[@]}"}; do
+      if ! grep -Eq "$EXPECT_RE2" "$NEG_LOG"; then
+        echo "[verilator] run-neg FAILED: $TESTNAME did not also report /$EXPECT_RE2/" >&2
+        exit 1
+      fi
+    done
+    EXTRA_MSG=""
+    for EXPECT_RE2 in ${EXTRA_RES[@]+"${EXTRA_RES[@]}"}; do EXTRA_MSG+=" and /$EXPECT_RE2/"; done
+    echo "[verilator] run-neg PASS: $TESTNAME failed as intended with /$EXPECT_RE/$EXTRA_MSG (log: $NEG_LOG)"
     ;;
 
   waves)
