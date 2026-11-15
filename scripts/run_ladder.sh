@@ -42,7 +42,9 @@ case "$ladder" in
       floonoc_unit_packet_loopback_test \
       floonoc_unit_packet_gap_test \
       floonoc_unit_packet_droplast_test \
-      floonoc_unit_packet_interleave_test
+      floonoc_unit_packet_interleave_test \
+      floonoc_unit_packet_lie_test \
+      floonoc_unit_packet_contig_test
     ;;
   router)
     ./scripts/run_verilator.sh build fst

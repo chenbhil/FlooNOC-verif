@@ -17,9 +17,15 @@
 //   no_lock    skip lock()/unlock(). Only the interleave negative sets it.
 //   pkt_id     0 = take the next value of a global counter
 //
-// len == 1 degenerates EXACTLY to today's start_item/finish_item of the
+// len == 1 takes the same path as a direct start_item/finish_item of the
 // caller's own item: no lock (nothing to interleave), no clone, no random
-// draw, no gap. A bench can therefore always go through this sequence.
+// draw, no gap. It still runs as an extra child sequence, so whether a bench's
+// trace stays identical is decided by that bench's trace gate, not here.
+//
+// The caller's proto IS the head and is mutated: last, pkt_id, flit_idx,
+// pkt_len, and pre_gap / dst_override_en are reset before sending (a reused
+// proto must not carry a stale gap or override). pkt_id is debug-only: it is
+// never on the wire and the monitor side cannot see it.
 // Typed on the BASE item (see floonoc_port_send_seq).
 // -----------------------------------------------------------------------------
 class floonoc_packet_seq extends uvm_sequence #(floonoc_flit_item);
@@ -53,6 +59,8 @@ class floonoc_packet_seq extends uvm_sequence #(floonoc_flit_item);
       id = next_pkt_id;
       next_pkt_id++;
     end
+    proto.pre_gap         = 0;       // gaps[0], if given, is applied below
+    proto.dst_override_en = 1'b0;    // before the clones are taken
     fl.push_back(proto);
     for (int unsigned i = 1; i < len; i++) begin
       if (!$cast(b, proto.clone())) `uvm_fatal("PKTSEQ", "$cast of proto.clone() failed")

@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // Shared FlooNoC VIP: bench-neutral item, port interface agent (driver,
-// monitor, stimulus checker) and a send sequence, a packet sequence and a packet tracker. Used by the router bench
-// (5 port agents) and, from SP2, by the mesh bench (one per Eject port).
+// monitor, stimulus checker), a send sequence, a packet sequence and a packet
+// tracker. Used by the router bench (5 port agents) and, from SP2, by the mesh bench (one per Eject port).
 // Depends only on uvm_pkg, floo_pkg and floo_tb_common_pkg.
 // -----------------------------------------------------------------------------
 `include "uvm_macros.svh"
