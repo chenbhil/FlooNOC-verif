@@ -1,7 +1,10 @@
 // -----------------------------------------------------------------------------
 // Mesh scoreboard. Checks (traceability in docs/verification_plan.md):
-//  R1 routing      — every flit is ejected at the router its own header
-//                    names as the destination. Note what this is and is not:
+//  R1 routing      — every flit is ejected at the router its packet's HEAD
+//                    names as the destination (for a single-flit packet, its
+//                    own header; for a body flit, the head's dst_id, see
+//                    MULTI-FLIT PACKETS below: a body's own dst_id is not
+//                    the route). Note what this is and is not:
 //                    it compares two INDEPENDENT sources — the wire-decoded
 //                    hdr.dst_id and the physical Eject port the monitor saw
 //                    it on — so it catches a real DUT misroute. It is not a
@@ -9,20 +12,27 @@
 //                    is the destination by definition, so router_of(hdr.dst_id)
 //                    makes no prediction. The XY routing MODEL is checked
 //                    separately, hop by hop, by RM8 below.
-//  R2 payload      — payload and destination header arrive unmodified
+//  R2 payload      — payload, own destination header and `last` arrive
+//                    unmodified (a lying body keeps its own dst_id on the wire)
 //  R5 no loss/dup  — every accepted flit is delivered exactly once; any
 //                    output flit without a pending expectation is an error
-//  R6 ordering     — flits of the same (src router -> dst router) pair are
-//                    delivered in acceptance order (per-pair FIFO)
+//  R6 ordering     — flits of the same (src router -> effective destination
+//                    router) pair are delivered in acceptance order (per-pair
+//                    FIFO). The effective destination is the packet head's
+//                    dst_id, so every flit of one packet shares the key
 //  RM8 XY path     — every router-to-router hop (valid && ready on a
 //                    North/East/South/West output, observed by
 //                    floonoc_mesh_link_monitor) leaves in the direction
-//                    xy_out_port(router x, router y, hdr.dst_id) predicts.
-//                    Stateless: no flit identity is needed. If every hop
-//                    decision matches the model, the path equals exp_path()
-//                    by induction; the final Eject decision is R1. Plus a
-//                    completeness invariant at check_phase: total observed
-//                    hops == sum of hops_between(src_id, dst_id) over accepted flits, which
+//                    xy_out_port(router x, router y, eff_dst) predicts, where
+//                    eff_dst is the effective destination the link monitor
+//                    derives from the link's wire state (the head's dst_id,
+//                    not the flit's own). Stateless per hop: no flit identity
+//                    is needed. If every hop decision matches the model, the
+//                    path equals exp_path() by induction; the final Eject
+//                    decision is R1. Plus a completeness invariant at
+//                    check_phase: total observed hops == sum of
+//                    hops_between(src_id, eff_dst) over accepted flits (the
+//                    expectation carries the head's destination), which
 //                    catches a hop the link monitor missed. TB-owned and
 //                    independent of the DUT's own XYDirectionNotAllowed /
 //                    NoLoopback assertions, so it still runs under
@@ -43,6 +53,35 @@
 // Router indices are derived from the wire IDs (router_of, id_in_mesh),
 // never read from item fields: every item here is a base floonoc_flit_item.
 //
+// MULTI-FLIT PACKETS (spec 4.8). Everything here is monitor-fed, so
+// head/body/last come from the WIRE ONLY, with open-packet state at each of
+// three observation points, each keyed by what that point sees:
+//   injection  per source router's Eject INPUT (in_port): the previous
+//              accepted flit's `last`. The head's dst_id is the packet's
+//              EFFECTIVE destination; a body flit is expected at the head's
+//              router whatever its own dst_id says (the DUT routes bodies by
+//              the route lock, not by their own header). The expected
+//              path/hop count therefore also come from the head.
+//   links      per directed link, inside floonoc_mesh_link_monitor, which
+//              stamps every hop item with the effective destination (RM8 uses
+//              it instead of the flit's own dst_id).
+//   Eject      per router's Eject OUTPUT: same rule on out_ap flits. R1 checks
+//              the head's dst_id against the physical port; a body is
+//              attributed to the packet open at that port. A body whose route
+//              lock broke surfaces somewhere else, where no packet is open:
+//              it is taken for a head with its own dst_id, finds nothing
+//              pending under that (source, exit) key and is reported as an
+//              unexpected flit, while the true exit never sees it (never
+//              delivered, hop-count and closure errors).
+// The expectation FIFO key is (source router, effective destination router),
+// so R6 becomes: same-(source, destination) flits - hence packets - are
+// delivered in acceptance order; interleaving of two packets at one Eject is
+// reported by that Eject's floonoc_packet_tracker (src_id changes inside a
+// packet). A matched flit must also carry the same `last` and the same OWN
+// dst_id as injected (a lying body arrives unmodified).
+// Latency is per PACKET: head accept time to the delivery of its last flit
+// (identical to the old per-flit number for single-flit packets).
+//
 // Path correctness is checked via a SEPARATE read-only link interface
 // (floonoc_mesh_link_if), not floonoc_mesh_if, which exposes only Eject
 // endpoints. See RM8 above.
@@ -54,6 +93,17 @@
 `uvm_analysis_imp_decl(_mesh_in)
 `uvm_analysis_imp_decl(_mesh_out)
 `uvm_analysis_imp_decl(_mesh_hop)
+
+// One accepted flit awaiting delivery.
+//   item         clone of the accepted flit (the monitor's in_ap item)
+//   eff_dst      MODELLED effective destination (its packet head's dst_id;
+//                the flit's own dst_id for the ignore_lock negative)
+//   head_accept  accept time of the head of its packet (latency start)
+class floonoc_mesh_exp_flit;
+  floonoc_flit_item item;
+  xy_id_t           eff_dst;
+  realtime          head_accept;
+endclass : floonoc_mesh_exp_flit
 
 // Accept-to-deliver latency accumulator (cycles), one per group.
 class floonoc_mesh_lat_stat;
@@ -81,7 +131,15 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
   uvm_analysis_imp_mesh_hop #(floonoc_mesh_hop_item, floonoc_mesh_scoreboard) hop_imp;
 
   // Per (source router, destination router) FIFO of expected flits
-  protected floonoc_flit_item expected [NumRouters][NumRouters][$];
+  protected floonoc_mesh_exp_flit expected [NumRouters][NumRouters][$];
+
+  // Wire-derived open-packet state (see MULTI-FLIT PACKETS above)
+  protected bit          in_open   [NumRouters];
+  protected xy_id_t      in_eff    [NumRouters];
+  protected realtime     in_head_t [NumRouters];
+  protected int unsigned in_len    [NumRouters];
+  protected bit          ej_open   [NumRouters];
+  protected xy_id_t      ej_eff    [NumRouters];
 
   int unsigned n_accepted;
   int unsigned n_delivered;
@@ -90,6 +148,10 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
   int unsigned n_hops;             // RM8: link hops observed
   int unsigned n_path_violations;  // RM8: hops that disagreed with the XY model
   int unsigned exp_hop_sum;        // RM8: sum of hops_between(src_id, dst_id) over accepted flits
+  int unsigned n_packets;          // packets injected (heads seen at the injection ports)
+  int unsigned n_multi;            // ... of which more than one flit
+  int unsigned max_len;            // longest injected packet
+  int unsigned n_body_accepted;    // body flits accepted (ignore_lock_idx counts these)
 
   // Latency metrics (a measurement, not a check): accept-to-deliver cycles
   // per matched flit, from the input monitor's accept_time (input handshake edge)
@@ -105,6 +167,9 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
   // NM4: perturb the XY model's expected direction for this OBSERVED hop
   // (0-based over hops, compared before n_hops++). The DUT is untouched.
   int corrupt_hop_idx     = -1;
+  // NM7: model the Nth accepted BODY flit (0-based over body flits) by its OWN
+  // dst_id instead of its head's, i.e. a model that ignores the route lock.
+  int ignore_lock_idx     = -1;
 
   // Trace gate (floonoc_mesh_trace_test only): one [TRACE] line per matched
   // flit, integers only, so the text survives the item-class change in SP2.
@@ -125,6 +190,7 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
     void'(uvm_config_db#(int)::get(this, "", "corrupt_payload_idx", corrupt_payload_idx));
     void'(uvm_config_db#(int)::get(this, "", "corrupt_route_idx", corrupt_route_idx));
     void'(uvm_config_db#(int)::get(this, "", "corrupt_hop_idx", corrupt_hop_idx));
+    void'(uvm_config_db#(int)::get(this, "", "ignore_lock_idx", ignore_lock_idx));
     void'(uvm_config_db#(bit)::get(this, "", "trace_en", trace_en));
     void'(uvm_config_db#(bit)::get(this, "", "check_hops", check_hops));
   endfunction
@@ -152,22 +218,65 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
   // the SAME handle to every subscriber, so mutating it here (N1) would leak
   // into the hotspot monitor or a stimulus checker.
   virtual function void write_mesh_in(floonoc_flit_item orig);
-    floonoc_flit_item t;
-    int unsigned      src, eo;
+    floonoc_flit_item     t;
+    floonoc_mesh_exp_flit e;
+    int unsigned          src, eo, p;
+    bit                   head;
+    xy_id_t               eff, meff;
     if (!$cast(t, orig.clone())) begin
       `uvm_fatal("SB", "floonoc_mesh_scoreboard::write_mesh_in: $cast of clone() failed")
     end
-    // R5 guard: both IDs must name endpoints of this mesh before they index
-    // the FIFOs (an out-of-range index is SILENTLY discarded in SV, and the
-    // expectation would resurface as a misleading "unexpected flit").
-    if (!id_in_mesh(t.src_id) || !id_in_mesh(t.dst_id)) begin
+    p = t.in_port;
+    if (p >= NumRouters) begin
+      n_mismatched++;
+      `uvm_error("SB", $sformatf("accepted flit on port %0d outside the %0d-router mesh: %s",
+                                 p, NumRouters, t.convert2string()))
+      return;
+    end
+    // Open-packet state at this injection port, from the wire.
+    head = !in_open[p];
+    if (head) begin
+      in_eff[p]    = t.dst_id;
+      in_head_t[p] = t.accept_time;
+      in_len[p]    = 0;
+      n_packets++;
+    end
+    eff        = in_eff[p];
+    in_open[p] = !t.last;
+    in_len[p]++;
+    if (t.last) begin
+      if (in_len[p] > 1) n_multi++;
+      if (in_len[p] > max_len) max_len = in_len[p];
+    end
+    // R5 guard: the source and the EFFECTIVE destination must name endpoints
+    // of this mesh before they index the FIFOs (an out-of-range index is
+    // SILENTLY discarded in SV, and the expectation would resurface as a
+    // misleading "unexpected flit"). A body's own dst_id is not constrained.
+    if (!id_in_mesh(t.src_id) || !id_in_mesh(eff)) begin
       n_mismatched++;
       `uvm_error("SB", $sformatf("accepted flit with an ID outside the %0dx%0d mesh: %s",
                                  MeshX, MeshY, t.convert2string()))
       return;
     end
+    meff = eff;
+    if (!head) begin
+      if (int'(n_body_accepted) == ignore_lock_idx) begin
+        // The model ignores the lock for this flit. A vacuous injection (own
+        // dst == head dst, or outside the mesh) would make the negative pass
+        // silently, which is what it exists to disprove: fatal.
+        if (!id_in_mesh(t.dst_id) || router_of(t.dst_id) == router_of(eff)) begin
+          `uvm_fatal("SB_NEG", $sformatf(
+            "ignore_lock_idx hit body flit #%0d whose own dst_id names the head's router (or none): NM7 would be vacuous: %s",
+            n_body_accepted, t.convert2string()))
+        end
+        meff = t.dst_id;
+        `uvm_info("SB_NEG", $sformatf("injected ignore-lock expectation (R%0d) on body flit #%0d",
+                                      router_of(meff), n_body_accepted), UVM_LOW)
+      end
+      n_body_accepted++;
+    end
     src = router_of(t.src_id);
-    eo  = router_of(t.dst_id);   // XY routing ejects at the destination (D6)
+    eo  = router_of(meff);   // XY routing ejects at the destination (D6)
     if (int'(n_accepted) == corrupt_payload_idx) begin
       t.payload = t.payload ^ payload_t'(1);
       `uvm_info("SB_NEG", $sformatf("injected payload corruption on accepted flit #%0d",
@@ -179,17 +288,21 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
                                     eo, n_accepted), UVM_LOW)
     end
     n_accepted++;
-    // RM8 completeness, from the TRUE IDs (before any N2 corruption of eo):
-    // the flit on the wire still follows its real path.
-    exp_hop_sum += hops_between(t.src_id, t.dst_id);
-    expected[src][eo].push_back(t);
+    // RM8 completeness, from the modelled IDs (before any N2 corruption of
+    // eo): the flit on the wire still follows its packet's real path.
+    exp_hop_sum += hops_between(t.src_id, meff);
+    e = new();
+    e.item        = t;
+    e.eff_dst     = meff;
+    e.head_accept = in_head_t[p];
+    expected[src][eo].push_back(e);
   endfunction
 
   // RM8: one router-to-router hop observed on a link -> compare the direction
   // it left on with the XY model's one-hop decision at that router.
   virtual function void write_mesh_hop(floonoc_mesh_hop_item h);
     floo_pkg::route_direction_e exp_dir;
-    exp_dir = xy_out_port(router_x(h.router), router_y(h.router), h.dst_id);
+    exp_dir = xy_out_port(router_x(h.router), router_y(h.router), h.eff_dst);
     if (int'(n_hops) == corrupt_hop_idx) begin
       exp_dir = floo_pkg::route_direction_e'((32'(exp_dir) + 1) % 4);
       `uvm_info("SB_NEG", $sformatf("injected wrong XY-model direction (%s) on observed hop #%0d",
@@ -201,7 +314,7 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
       n_path_violations++;
       `uvm_error("SB", $sformatf(
         "path violation: flit for R%0d(%0d,%0d) at R%0d(%0d,%0d) left %s, XY model says %s: %s",
-        router_idx(32'(h.dst_id.x), 32'(h.dst_id.y)), 32'(h.dst_id.x), 32'(h.dst_id.y),
+        router_idx(32'(h.eff_dst.x), 32'(h.eff_dst.y)), 32'(h.eff_dst.x), 32'(h.eff_dst.y),
         h.router, router_x(h.router), router_y(h.router),
         dir_name(32'(h.dir)), dir_name(32'(exp_dir)), h.convert2string()))
     end
@@ -209,21 +322,28 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
 
   // Output handshake delivered by the DUT -> match the oldest expectation.
   virtual function void write_mesh_out(floonoc_flit_item t);
-    floonoc_flit_item exp;
+    floonoc_mesh_exp_flit exp;
     int unsigned      src, dst;
+    xy_id_t           eff;
     n_delivered++;
 
+    // Open-packet state at this Eject output, from the wire: a head's own
+    // dst_id is the packet's effective destination, a body inherits it.
+    if (!ej_open[t.out_port]) ej_eff[t.out_port] = t.dst_id;
+    eff = ej_eff[t.out_port];
+    ej_open[t.out_port] = !t.last;
+
     // R5: an ID outside the mesh must never be used as a FIFO index.
-    if (!id_in_mesh(t.src_id) || !id_in_mesh(t.dst_id)) begin
+    if (!id_in_mesh(t.src_id) || !id_in_mesh(eff)) begin
       n_mismatched++;
       `uvm_error("SB", $sformatf("malformed output flit at router %0d (ID outside the %0dx%0d mesh): %s",
                                  t.out_port, MeshX, MeshY, t.convert2string()))
       return;
     end
     src = router_of(t.src_id);
-    dst = router_of(t.dst_id);
+    dst = router_of(eff);
 
-    // R1: the flit must eject at the router its own header names. Checked
+    // R1: the flit's packet must eject at the router its HEAD names. Checked
     // FIRST, before the expectation lookup: a misrouted flit usually lands
     // where nothing is pending ("unexpected flit": the right count, the wrong
     // story), and testing after the pop could consume an innocent expectation.
@@ -248,28 +368,30 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
     // R6: per-pair ordering, the oldest pending flit must be this one
     exp = expected[src][t.out_port].pop_front();
 
-    // R2: payload integrity. Destination integrity is enforced by the FIFO
-    // KEY (a corrupted destination lands where nothing is filed), not by a
-    // comparison that could never fail.
-    if (t.payload !== exp.payload) begin
+    // R2: payload integrity, plus the packet framing (`last`) and the flit's
+    // OWN dst_id (a lying body must arrive unmodified). Destination integrity
+    // of a head is enforced by the FIFO KEY (a corrupted destination lands
+    // where nothing is filed).
+    if (t.payload !== exp.item.payload || t.last !== exp.item.last || t.dst_id !== exp.item.dst_id) begin
       n_mismatched++;
       `uvm_error("SB", $sformatf("integrity/order mismatch:\n  expected: %s\n  observed: %s",
-                                 exp.convert2string(), t.convert2string()))
+                                 exp.item.convert2string(), t.convert2string()))
       return;
     end
 
     n_matched++;
     if (trace_en) begin
       `uvm_info("TRACE", $sformatf("t=%0t src=R%0d dst=R%0d out=R%0d acc=%0t payload=0x%016h",
-                t.obs_time, src, dst, t.out_port, exp.accept_time, t.payload), UVM_LOW)
+                t.obs_time, src, dst, t.out_port, exp.item.accept_time, t.payload), UVM_LOW)
     end
-    record_latency(exp, t);
+    if (t.last) record_latency(exp, t);
   endfunction
 
-  protected function void record_latency(floonoc_flit_item exp, floonoc_flit_item obs);
-    int unsigned c   = int'((obs.obs_time - exp.accept_time) / 10ns);
-    int unsigned h   = hops_between(exp.src_id, exp.dst_id);
-    int unsigned src = router_of(exp.src_id);
+  // Per packet: head accept to the delivery of the last flit.
+  protected function void record_latency(floonoc_mesh_exp_flit exp, floonoc_flit_item obs);
+    int unsigned c   = int'((obs.obs_time - exp.head_accept) / 10ns);
+    int unsigned h   = hops_between(exp.item.src_id, exp.eff_dst);
+    int unsigned src = router_of(exp.item.src_id);
     if (!lat_by_hops.exists(h))  lat_by_hops[h] = new();
     if (!lat_by_src.exists(src)) lat_by_src[src] = new();
     lat_by_hops[h].add(c);
@@ -286,7 +408,7 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
     foreach (expected[i, o]) begin
       foreach (expected[i][o][k]) begin
         `uvm_info(ctx, $sformatf("stuck in-flight [R%0d->R%0d]: %s",
-                  i, o, expected[i][o][k].convert2string()), UVM_NONE)
+                  i, o, expected[i][o][k].item.convert2string()), UVM_NONE)
       end
     end
   endfunction
@@ -325,6 +447,11 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
         n_hops, exp_hop_sum, n_path_violations), UVM_LOW)
     end else begin
       `uvm_info("SB", "hops not checked (no link monitor in this env)", UVM_LOW)
+    end
+    if (n_multi > 0) begin
+      `uvm_info("SB", $sformatf("packets=%0d multi=%0d max_len=%0d (wire-derived at injection)",
+                                n_packets, n_multi, max_len), UVM_LOW)
+      `uvm_info("LAT", "latency is per PACKET: head accept to last-flit delivery; n counts packets", UVM_LOW)
     end
     foreach (lat_by_hops[h])
       `uvm_info("LAT", $sformatf("accept-to-deliver cycles, %0d hop(s): %s", h, lat_by_hops[h].str()), UVM_LOW)

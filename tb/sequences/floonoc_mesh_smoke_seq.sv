@@ -18,6 +18,15 @@
 //   than by whatever the random phase happens to draw.
 // Random phase: constrained-random legal flits (src != dst).
 //
+// Multi-flit: with max_pkt_len > 1 (+max_pkt_len=N, via floonoc_mesh_env_cfg)
+// EVERY send above (directed and random) becomes one floonoc_packet_seq of
+// 1..N flits (length drawn uniformly, after the item's own randomize), the
+// body flits repeating the head's header; pkt_gap_pct is the per-body-flit
+// probability of an idle gap. n_sent still counts PACKETS (expected_sends());
+// n_flits counts flits (= n_sent in the default single-flit mode) and is what
+// the test's matched-count check uses. With max_pkt_len == 1 the code path,
+// the random draws and the log are exactly the old ones.
+//
 // Generated from floo_tb_mesh_pkg's topology helpers rather than from
 // a literal table, so a larger mesh needs no change here. The illegal
 // src == dst case is deliberately NOT tested: c_legal_route makes it
@@ -36,8 +45,15 @@ class floonoc_mesh_smoke_seq extends uvm_sequence;
   // Phase A only (every link once): mesh ladder rung 4.
   bit links_only = 1'b0;
 
-  // Flits handed to a driver; also the directed payload signature index.
-  int unsigned n_sent = 0;
+  // Packet stimulus (see header). Set by the test from floonoc_mesh_env_cfg.
+  int unsigned max_pkt_len = 1;
+  int unsigned pkt_gap_pct = 0;
+
+  // Packets handed to a driver (= flits when max_pkt_len == 1); also the
+  // directed payload signature index.
+  int unsigned n_sent  = 0;
+  // Flits handed to the drivers.
+  int unsigned n_flits = 0;
 
   // What body() sends with the current knobs: NumLinks (phase A), then
   // 4 (two diagonals, both directions) + 3 (ordering burst) + num_random.
@@ -55,9 +71,22 @@ class floonoc_mesh_smoke_seq extends uvm_sequence;
   // the input handshake. A passive port has no sequencer (null).
   task send_item(floonoc_mesh_flit_item item);
     floonoc_port_send_seq s;
+    floonoc_packet_seq    ps;
+    int unsigned          len;
     if (p_sequencer.sqr[item.src_router] == null) begin
       `uvm_fatal("SEQ", $sformatf("router %0d is passive in this env; it cannot inject", item.src_router))
     end
+    if (max_pkt_len > 1) begin
+      len = $urandom_range(max_pkt_len, 1);
+      ps  = floonoc_packet_seq::type_id::create($sformatf("pkt_%0d", n_sent));
+      ps.proto   = item;
+      ps.len     = len;
+      ps.gap_pct = pkt_gap_pct;
+      ps.start(p_sequencer.sqr[item.src_router], this);
+      n_flits += len;
+      return;
+    end
+    n_flits++;
     s = floonoc_port_send_seq::type_id::create($sformatf("send_%0d", n_sent));
     s.items.push_back(item);
     s.start(p_sequencer.sqr[item.src_router], this);

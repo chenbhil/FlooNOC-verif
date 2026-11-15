@@ -1,6 +1,9 @@
 // -----------------------------------------------------------------------------
-// Mesh stimulus item: one single-flit packet (hdr.last = 1, docs/assumptions.md
-// A2) injected at router src_router's Eject port for router dst_router.
+// Mesh stimulus item: one FLIT (hdr.last = 1 by default, i.e. a single-flit
+// packet; floonoc_packet_seq clones it into the head and body flits of a
+// multi-flit packet, see the shared floonoc_flit_item) injected at router
+// src_router's Eject port for router dst_router. The stimulus fields describe
+// the packet's HEAD; a lying body's wire dst_id comes from dst_override.
 //
 // Extends the shared wire-level floonoc_flit_item. The stimulus fields are
 // router INDICES (the constraint stays solver-trivial: no % or / in the
@@ -69,10 +72,16 @@ class floonoc_mesh_flit_item extends floonoc_flit_item;
   endfunction
 
   virtual function string convert2string();
-    return $sformatf("src=R%0d(%0d,%0d) dst=R%0d(%0d,%0d) hops=%0d payload=0x%016h",
+    string extra = "";
+    // Only multi-flit paths print anything extra: single-flit logs unchanged.
+    if (pkt_len > 1) begin
+      extra = pkt_marker();
+      if (dst_override_en) extra = {extra, $sformatf(" [lie dst=(%0d,%0d)]", dst_override.x, dst_override.y)};
+    end
+    return $sformatf("src=R%0d(%0d,%0d) dst=R%0d(%0d,%0d) hops=%0d payload=0x%016h%s",
                      src_router, router_x(src_router), router_y(src_router),
                      dst_router, router_x(dst_router), router_y(dst_router),
-                     exp_hops(), payload);
+                     exp_hops(), payload, extra);
   endfunction
 
 endclass : floonoc_mesh_flit_item

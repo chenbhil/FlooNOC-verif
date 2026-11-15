@@ -3,6 +3,14 @@
 // objections, report explicit PASS/FAIL. A drain watchdog dumps all stuck
 // in-flight flits before failing if forward progress stops.
 //
+// Packet plusargs, read ONCE here and handed down through the env cfg
+// (floonoc_mesh_env_cfg), never inside the VIP:
+//   +max_pkt_len=N   every packet has 1..N flits, N in 1..64 (default 1:
+//                    single-flit traffic; out of range is a fatal error here,
+//                    and the hotspot test reads the same validated cfg)
+//   +pkt_gap_pct=P   per body flit, P% chance of a 1..3 cycle idle gap (default 0)
+// With both absent the run is exactly the single-flit run of before.
+//
 // The drain budget is derived from the mesh diameter rather than being a flat
 // literal, so it cannot silently under-budget if dut_config_mesh.svh grows.
 // -----------------------------------------------------------------------------
@@ -11,6 +19,10 @@ class floonoc_mesh_smoke_test extends uvm_test;
   `uvm_component_utils(floonoc_mesh_smoke_test)
 
   floonoc_mesh_env env;
+
+  // Upper bound for +max_pkt_len. Packets longer than this are not a
+  // meaningful stimulus here (the packet coverage tops out at 5+ anyway).
+  localparam int unsigned MAX_PKT_LEN_CAP = 64;
 
   // Budgets in cycles of the 10ns clock. The sequence budget catches stalled
   // stimulus (e.g. permanent backpressure); the drain budget catches accepted
@@ -38,9 +50,45 @@ class floonoc_mesh_smoke_test extends uvm_test;
   endfunction
 
   virtual function void build_phase(uvm_phase phase);
+    floonoc_mesh_env_cfg cfg;
+    int unsigned         v;
+    int                  vs;
     super.build_phase(phase);
+    // A derived test (passive) may have published its own cfg already: extend
+    // that one, else make the default.
+    if (!uvm_config_db#(floonoc_mesh_env_cfg)::get(this, "env", "cfg", cfg)) begin
+      cfg = floonoc_mesh_env_cfg::type_id::create("cfg");
+    end
+    // Signed read: a negative value must be rejected, not wrap to a huge count.
+    if ($value$plusargs("max_pkt_len=%d", vs)) begin
+      if (vs < 1 || vs > int'(MAX_PKT_LEN_CAP)) begin
+        `uvm_fatal("TEST", $sformatf("+max_pkt_len=%0d is outside 1..%0d (the packet generators and coverage are sized for that)",
+                                     vs, MAX_PKT_LEN_CAP))
+      end
+      cfg.max_pkt_len = unsigned'(vs);
+    end
+    if ($value$plusargs("pkt_gap_pct=%d", v)) begin
+      if (v > 100) `uvm_fatal("TEST", "+pkt_gap_pct must be 0..100")
+      cfg.pkt_gap_pct = v;
+    end
+    uvm_config_db#(floonoc_mesh_env_cfg)::set(this, "env", "cfg", cfg);
     env = floonoc_mesh_env::type_id::create("env", this);
   endfunction
+
+  // Packet helpers for directed stimulus (ladder rungs, negatives): a packet
+  // sequence with the head item `head`, started on the head's source router.
+  protected function floonoc_packet_seq mk_pkt(floonoc_mesh_flit_item head, int unsigned len);
+    floonoc_packet_seq ps = floonoc_packet_seq::type_id::create({"pkt_", head.get_name()});
+    ps.proto = head;
+    ps.len   = len;
+    return ps;
+  endfunction
+
+  protected task start_pkt(floonoc_packet_seq ps);
+    floonoc_mesh_flit_item h;
+    if (!$cast(h, ps.proto)) `uvm_fatal("TEST", "packet head is not a mesh item")
+    ps.start(env.ep[h.src_router].sqr);
+  endtask
 
   // Start a smoke sequence and check it sent exactly what its knobs promise:
   // the scoreboard only checks what was accepted, so a sequence that silently
@@ -49,12 +97,14 @@ class floonoc_mesh_smoke_test extends uvm_test;
     if (env.vsqr == null) begin
       `uvm_fatal("TEST", "this test starts a virtual sequence: set floonoc_mesh_env_cfg.has_vsqr = 1")
     end
+    seq.max_pkt_len = env.cfg.max_pkt_len;
+    seq.pkt_gap_pct = env.cfg.pkt_gap_pct;
     seq.start(env.vsqr);
     if (seq.n_sent != seq.expected_sends()) begin
       `uvm_error("TEST", $sformatf("smoke sequence sent %0d flits, expected %0d",
                                    seq.n_sent, seq.expected_sends()))
     end
-    if (exp_matched < 0) exp_matched = int'(seq.n_sent);
+    if (exp_matched < 0) exp_matched = int'(seq.n_flits);
   endtask
 
   // The stimulus. Derived tests (hotspot, rungs) override only this; the

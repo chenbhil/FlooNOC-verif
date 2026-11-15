@@ -23,6 +23,34 @@
 // the same cycle. `late_src_idx` (NM5 only) delays one source by
 // `late_cycles` clock edges to prove the check fires.
 // -----------------------------------------------------------------------------
+// Multi-flit (+max_pkt_len=N via the env cfg): each source still sends K FLITS
+// (so the +hs_fill arithmetic, which sizes K to fill every buffer on the path,
+// stays meaningful), grouped into packets of random length 1..N (the last one
+// truncated to the remaining flits). A source's packets are sent back to back
+// by one floonoc_mesh_burst_seq. Flit j of source s carries payload signature
+// {HS, s, T, j} whatever its position in a packet. The simultaneity check
+// looks at each source's FIRST flit, i.e. the head of its first packet. With
+// max_pkt_len == 1 the old one-send-seq-per-source path is taken unchanged
+// (no extra draws, same log).
+//
+// Runs a list of packet sequences back to back on one source's sequencer.
+class floonoc_mesh_burst_seq extends uvm_sequence #(floonoc_flit_item);
+
+  `uvm_object_utils(floonoc_mesh_burst_seq)
+
+  floonoc_packet_seq pkts[$];
+
+  function new(string name = "floonoc_mesh_burst_seq");
+    super.new(name);
+  endfunction
+
+  virtual task body();
+    foreach (pkts[i]) pkts[i].start(m_sequencer, this);
+  endtask
+
+endclass : floonoc_mesh_burst_seq
+
+
 class floonoc_mesh_hotspot_seq extends uvm_sequence;
 
   `uvm_object_utils(floonoc_mesh_hotspot_seq)
@@ -38,6 +66,8 @@ class floonoc_mesh_hotspot_seq extends uvm_sequence;
   int          hold_cycles = -1;
   int          late_src_idx = -1;   // NM5 only: index into sources[]
   int unsigned late_cycles  = 1;
+  int unsigned max_pkt_len  = 1;   // set by the test from floonoc_mesh_env_cfg
+  int unsigned pkt_gap_pct  = 0;
 
   // Resolved values (read back by the test/report)
   int unsigned sources[$];
@@ -94,8 +124,13 @@ class floonoc_mesh_hotspot_seq extends uvm_sequence;
   endfunction
 
   virtual task body();
-    floonoc_port_send_seq     s[$];
+    uvm_sequence_base         s[$];
+    floonoc_flit_item         first[$];   // each source's first flit (simultaneity check)
+    floonoc_port_send_seq     ss;
+    floonoc_mesh_burst_seq    bs;
+    floonoc_packet_seq        ps;
     floonoc_mesh_flit_item    item;
+    int unsigned              j, len;
     bit                       ports[4];
     int unsigned              n_ports = 0;
     string                    src_list = "";
@@ -119,13 +154,43 @@ class floonoc_mesh_hotspot_seq extends uvm_sequence;
       if (p_sequencer.sqr[sources[i]] == null) begin
         `uvm_fatal("HOTSPOT", $sformatf("source router %0d is passive in this env; it cannot inject", sources[i]))
       end
-      s.push_back(floonoc_port_send_seq::type_id::create($sformatf("hs_src_%0d", sources[i])));
-      for (int j = 0; j < k; j++) begin
-        item = floonoc_mesh_flit_item::type_id::create($sformatf("hs_%0d_%0d", sources[i], j));
-        item.src_router = sources[i];
-        item.dst_router = unsigned'(target);
-        item.payload    = {16'h4853, 16'(sources[i]), 16'(target), 16'(j)};
-        s[i].items.push_back(item);
+      if (max_pkt_len > 1) begin
+        bs = floonoc_mesh_burst_seq::type_id::create($sformatf("hs_src_%0d", sources[i]));
+        s.push_back(bs);
+        j = 0;
+        while (j < unsigned'(k)) begin
+          len = $urandom_range(max_pkt_len, 1);
+          if (len > unsigned'(k) - j) len = unsigned'(k) - j;
+          item = floonoc_mesh_flit_item::type_id::create($sformatf("hs_%0d_%0d", sources[i], j));
+          item.src_router = sources[i];
+          item.dst_router = unsigned'(target);
+          item.payload    = {16'h4853, 16'(sources[i]), 16'(target), 16'(j)};
+          ps = floonoc_packet_seq::type_id::create($sformatf("hs_pkt_%0d_%0d", sources[i], j));
+          ps.proto   = item;
+          ps.len     = len;
+          ps.gap_pct = pkt_gap_pct;
+          for (int unsigned m = 0; m < len; m++) begin
+            ps.payloads.push_back(payload_t'(0));   // placeholder, replaced below
+          end
+          ps.payloads[0] = item.payload;
+          for (int unsigned m = 1; m < len; m++) begin
+            ps.payloads[m] = {16'h4853, 16'(sources[i]), 16'(target), 16'(j + m)};
+          end
+          bs.pkts.push_back(ps);
+          if (j == 0) first.push_back(item);
+          j += len;
+        end
+      end else begin
+        ss = floonoc_port_send_seq::type_id::create($sformatf("hs_src_%0d", sources[i]));
+        s.push_back(ss);
+        for (int jj = 0; jj < k; jj++) begin
+          item = floonoc_mesh_flit_item::type_id::create($sformatf("hs_%0d_%0d", sources[i], jj));
+          item.src_router = sources[i];
+          item.dst_router = unsigned'(target);
+          item.payload    = {16'h4853, 16'(sources[i]), 16'(target), 16'(jj)};
+          ss.items.push_back(item);
+        end
+        first.push_back(ss.items[0]);
       end
     end
 
@@ -168,7 +233,7 @@ class floonoc_mesh_hotspot_seq extends uvm_sequence;
 
     // Simultaneity self-check: every source's first handshake in one cycle.
     first_accept.delete();
-    foreach (s[i]) first_accept.push_back(s[i].items[0].accept_time);
+    foreach (first[i]) first_accept.push_back(first[i].accept_time);
     tmin = first_accept[0];
     foreach (first_accept[i]) if (first_accept[i] < tmin) tmin = first_accept[i];
     all_same = 1'b1;

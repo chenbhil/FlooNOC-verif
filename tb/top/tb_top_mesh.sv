@@ -165,7 +165,12 @@ module tb_top_mesh;
     .valid_in  ( rif.valid_in  ),
     .ready_in  ( rif.ready_in  ),
     .valid_out ( rif.valid_out ),
-    .ready_out ( rif.ready_out )
+    .ready_out ( rif.ready_out ),
+    .data_in   ( rif.data_in   ),
+    .data_out  ( rif.data_out  ),
+    .lk_valid  ( lif.valid     ),
+    .lk_ready  ( lif.ready     ),
+    .lk_data   ( lif.data      )
   );
 
   // ---------------------------------------------------------------------------

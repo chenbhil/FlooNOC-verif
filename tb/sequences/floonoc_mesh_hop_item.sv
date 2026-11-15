@@ -12,7 +12,13 @@ class floonoc_mesh_hop_item extends uvm_sequence_item;
 
   int unsigned      router;   // router the flit is LEAVING
   floo_pkg::route_direction_e dir;      // output direction it left on (N/E/S/W)
-  xy_id_t           dst_id;   // hdr.dst_id as seen on the link
+  xy_id_t           dst_id;   // hdr.dst_id as seen on the link (a body flit's OWN dst_id)
+  // Effective destination: dst_id of the head of the packet this flit belongs
+  // to, attributed by the link monitor from per-link open-packet state (the
+  // wire alone: the previous flit's `last` on this link). Equal to dst_id for
+  // heads and for every flit of a single-flit packet.
+  xy_id_t           eff_dst;
+  bit               last;     // hdr.last of this flit (diagnostics: the "[!L]" tag)
   xy_id_t           src_id;   // hdr.src_id, for diagnostics only
   payload_t         payload;
 
@@ -33,14 +39,19 @@ class floonoc_mesh_hop_item extends uvm_sequence_item;
     router  = rhs_.router;
     dir     = rhs_.dir;
     dst_id  = rhs_.dst_id;
+    eff_dst = rhs_.eff_dst;
+    last    = rhs_.last;
     src_id  = rhs_.src_id;
     payload = rhs_.payload;
   endfunction
 
   virtual function string convert2string();
-    return $sformatf("R%0d(%0d,%0d) -> %s: src=(%0d,%0d) dst=(%0d,%0d) payload=0x%016h",
+    string extra = "";
+    if (eff_dst !== dst_id) extra = $sformatf(" eff_dst=(%0d,%0d)", 32'(eff_dst.x), 32'(eff_dst.y));
+    if (!last) extra = {extra, " [!L]"};
+    return $sformatf("R%0d(%0d,%0d) -> %s: src=(%0d,%0d) dst=(%0d,%0d) payload=0x%016h%s",
                      router, router_x(router), router_y(router), dir_name(32'(dir)),
-                     32'(src_id.x), 32'(src_id.y), 32'(dst_id.x), 32'(dst_id.y), payload);
+                     32'(src_id.x), 32'(src_id.y), 32'(dst_id.x), 32'(dst_id.y), payload, extra);
   endfunction
 
 endclass : floonoc_mesh_hop_item
