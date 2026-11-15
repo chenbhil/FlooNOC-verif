@@ -1,7 +1,10 @@
 // -----------------------------------------------------------------------------
 // Mesh scoreboard. Checks (traceability in docs/verification_plan.md):
-//  R1 routing      — every flit is ejected at the router its own header
-//                    names as the destination. Note what this is and is not:
+//  R1 routing      — every flit is ejected at the router its packet's HEAD
+//                    names as the destination (for a single-flit packet, its
+//                    own header; for a body flit, the head's dst_id, see
+//                    MULTI-FLIT PACKETS below: a body's own dst_id is not
+//                    the route). Note what this is and is not:
 //                    it compares two INDEPENDENT sources — the wire-decoded
 //                    hdr.dst_id and the physical Eject port the monitor saw
 //                    it on — so it catches a real DUT misroute. It is not a
@@ -9,20 +12,27 @@
 //                    is the destination by definition, so router_of(hdr.dst_id)
 //                    makes no prediction. The XY routing MODEL is checked
 //                    separately, hop by hop, by RM8 below.
-//  R2 payload      — payload and destination header arrive unmodified
+//  R2 payload      — payload, own destination header and `last` arrive
+//                    unmodified (a lying body keeps its own dst_id on the wire)
 //  R5 no loss/dup  — every accepted flit is delivered exactly once; any
 //                    output flit without a pending expectation is an error
-//  R6 ordering     — flits of the same (src router -> dst router) pair are
-//                    delivered in acceptance order (per-pair FIFO)
+//  R6 ordering     — flits of the same (src router -> effective destination
+//                    router) pair are delivered in acceptance order (per-pair
+//                    FIFO). The effective destination is the packet head's
+//                    dst_id, so every flit of one packet shares the key
 //  RM8 XY path     — every router-to-router hop (valid && ready on a
 //                    North/East/South/West output, observed by
 //                    floonoc_mesh_link_monitor) leaves in the direction
-//                    xy_out_port(router x, router y, hdr.dst_id) predicts.
-//                    Stateless: no flit identity is needed. If every hop
-//                    decision matches the model, the path equals exp_path()
-//                    by induction; the final Eject decision is R1. Plus a
-//                    completeness invariant at check_phase: total observed
-//                    hops == sum of hops_between(src_id, dst_id) over accepted flits, which
+//                    xy_out_port(router x, router y, eff_dst) predicts, where
+//                    eff_dst is the effective destination the link monitor
+//                    derives from the link's wire state (the head's dst_id,
+//                    not the flit's own). Stateless per hop: no flit identity
+//                    is needed. If every hop decision matches the model, the
+//                    path equals exp_path() by induction; the final Eject
+//                    decision is R1. Plus a completeness invariant at
+//                    check_phase: total observed hops == sum of
+//                    hops_between(src_id, eff_dst) over accepted flits (the
+//                    expectation carries the head's destination), which
 //                    catches a hop the link monitor missed. TB-owned and
 //                    independent of the DUT's own XYDirectionNotAllowed /
 //                    NoLoopback assertions, so it still runs under

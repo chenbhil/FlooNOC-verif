@@ -23,8 +23,19 @@
 // the output a flit requests is the XY model's decision on its own dst_id
 // (floo_tb_common_pkg::xy_out_port); "another packet" is a different src_id
 // than the one that opened the output (one source never has two packets open).
-// It is a cover, not an assert: it witnesses that the lock was exercised, and
-// reads 0 in single-flit runs.
+// It is a cover, not an assert. What it really witnesses: a requester's input
+// is HELD (valid, not accepted: its input FIFO is full, or it is waiting
+// behind the lock) while another source's packet owns the output it asks for.
+// It is therefore a FIFO-depth-dependent witness: with the input FIFO depth
+// of 2 that rung 11 uses, the requester's FIFO fills within two cycles of the
+// lock being held, so the count rises during an idle gap inside the owner's
+// packet. A deeper input FIFO can absorb the wait and the cover stays at 0
+// with the lock working correctly. It reads 0 in single-flit runs.
+// Its hit count (c_blk_hits, per router and input) is printed by a `final`
+// block as "[SVA] C_BLOCKED_BY_OPEN_PACKET ... hits=N", only when N > 0, so
+// default logs are unchanged; scripts/run_ladder.sh requires hits > 0 for
+// rung 11 (the contention rung), which is what makes that rung fail when the
+// lock is never exercised.
 //
 // Deliberately NOT asserted here:
 //  - XYDirectionNotAllowed / NoLoopback. These are the DUT's OWN assertions
@@ -168,6 +179,19 @@ module floonoc_mesh_router_sva
       C_BLOCKED_BY_OPEN_PACKET : cover property (@(posedge clk) disable iff (!rst_n)
         p_in_v[p] && !p_in_rdy[p] && p_out_mid[p_req[p]] &&
         (p_out_src[p_req[p]] != p_in_f[p].hdr.src_id));
+
+      // Hit counter for the same condition as the cover above (sampled on the
+      // same clock, reset like it). Printed only when non-zero, see the header.
+      int unsigned c_blk_hits;
+      always @(posedge clk) begin
+        if (!rst_n) c_blk_hits <= 0;
+        else if (p_in_v[p] && !p_in_rdy[p] && p_out_mid[p_req[p]] &&
+                 (p_out_src[p_req[p]] != p_in_f[p].hdr.src_id)) c_blk_hits <= c_blk_hits + 1;
+      end
+      final begin
+        if (c_blk_hits > 0)
+          $display("[SVA] C_BLOCKED_BY_OPEN_PACKET router=%0d input=%0d hits=%0d", r, p, c_blk_hits);
+      end
     end
 
   end

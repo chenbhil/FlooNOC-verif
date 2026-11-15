@@ -18,8 +18,7 @@ class floonoc_mesh_hop_item extends uvm_sequence_item;
   // wire alone: the previous flit's `last` on this link). Equal to dst_id for
   // heads and for every flit of a single-flit packet.
   xy_id_t           eff_dst;
-  bit               last;     // hdr.last of this flit
-  bit               is_head;  // first flit of a packet on this link
+  bit               last;     // hdr.last of this flit (diagnostics: the "[!L]" tag)
   xy_id_t           src_id;   // hdr.src_id, for diagnostics only
   payload_t         payload;
 
@@ -42,7 +41,6 @@ class floonoc_mesh_hop_item extends uvm_sequence_item;
     dst_id  = rhs_.dst_id;
     eff_dst = rhs_.eff_dst;
     last    = rhs_.last;
-    is_head = rhs_.is_head;
     src_id  = rhs_.src_id;
     payload = rhs_.payload;
   endfunction

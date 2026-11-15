@@ -22,6 +22,11 @@ class floonoc_mesh_env_cfg extends uvm_object;
   // the env build the packet coverage.
   int unsigned            max_pkt_len  = 1;
   int unsigned            pkt_gap_pct  = 0;
+  // Clock period handed to every packet tracker: only the "stretched" flag
+  // (two flits more than 1.5 clocks apart, idle OR backpressure) needs it.
+  // The default matches tb_top_mesh's clock (`always #5ns clk = ~clk`, so
+  // 10ns). Change it here if that clock ever changes; "gapped" does not use it.
+  time                    clk_period   = 10ns;
 
   function new(string name = "floonoc_mesh_env_cfg");
     super.new(name);

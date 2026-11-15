@@ -5,7 +5,9 @@
 //
 // Packet plusargs, read ONCE here and handed down through the env cfg
 // (floonoc_mesh_env_cfg), never inside the VIP:
-//   +max_pkt_len=N   every packet has 1..N flits (default 1: single-flit traffic)
+//   +max_pkt_len=N   every packet has 1..N flits, N in 1..64 (default 1:
+//                    single-flit traffic; out of range is a fatal error here,
+//                    and the hotspot test reads the same validated cfg)
 //   +pkt_gap_pct=P   per body flit, P% chance of a 1..3 cycle idle gap (default 0)
 // With both absent the run is exactly the single-flit run of before.
 //
@@ -17,6 +19,10 @@ class floonoc_mesh_smoke_test extends uvm_test;
   `uvm_component_utils(floonoc_mesh_smoke_test)
 
   floonoc_mesh_env env;
+
+  // Upper bound for +max_pkt_len. Packets longer than this are not a
+  // meaningful stimulus here (the packet coverage tops out at 5+ anyway).
+  localparam int unsigned MAX_PKT_LEN_CAP = 64;
 
   // Budgets in cycles of the 10ns clock. The sequence budget catches stalled
   // stimulus (e.g. permanent backpressure); the drain budget catches accepted
@@ -46,15 +52,20 @@ class floonoc_mesh_smoke_test extends uvm_test;
   virtual function void build_phase(uvm_phase phase);
     floonoc_mesh_env_cfg cfg;
     int unsigned         v;
+    int                  vs;
     super.build_phase(phase);
     // A derived test (passive) may have published its own cfg already: extend
     // that one, else make the default.
     if (!uvm_config_db#(floonoc_mesh_env_cfg)::get(this, "env", "cfg", cfg)) begin
       cfg = floonoc_mesh_env_cfg::type_id::create("cfg");
     end
-    if ($value$plusargs("max_pkt_len=%d", v)) begin
-      if (v < 1) `uvm_fatal("TEST", "+max_pkt_len must be >= 1")
-      cfg.max_pkt_len = v;
+    // Signed read: a negative value must be rejected, not wrap to a huge count.
+    if ($value$plusargs("max_pkt_len=%d", vs)) begin
+      if (vs < 1 || vs > int'(MAX_PKT_LEN_CAP)) begin
+        `uvm_fatal("TEST", $sformatf("+max_pkt_len=%0d is outside 1..%0d (the packet generators and coverage are sized for that)",
+                                     vs, MAX_PKT_LEN_CAP))
+      end
+      cfg.max_pkt_len = unsigned'(vs);
     end
     if ($value$plusargs("pkt_gap_pct=%d", v)) begin
       if (v > 100) `uvm_fatal("TEST", "+pkt_gap_pct must be 0..100")

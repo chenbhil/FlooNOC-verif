@@ -27,6 +27,24 @@
 // flit_ap[r][d]: every handshake as a base floonoc_flit_item, one analysis
 // port per directed link, feeding that link's packet tracker.
 //
+// Per-hop check and what it cannot see. The RM8 check derives each hop's
+// effective destination from this link's wire state (above), not from the
+// flit's own dst_id, so it follows the head's route. That is the only route
+// information a link carries, so it cannot by itself see a LOCK failure for a
+// body flit: a body whose router dropped the lock looks like a head with its
+// own dst_id, and the XY model then predicts the path that lying dst_id names,
+// which is what the DUT did as well. The layers that catch it are the Eject
+// tracker and scoreboard: the misrouted flit is an "unexpected flit" at the
+// wrong Eject (R1), the true destination never sees it ("never delivered"),
+// the total hop count is short (RM8 completeness), and a packet is left open
+// (closure, rung 12 expect_none on the paths a re-route would use).
+//
+// Idle cycles (idle_before). Each link keeps a counter of clocks on which its
+// valid was not 1 (X counts as low, like the port monitor). On a handshake the
+// counter is stamped on the published flit as idle_before and cleared. Valid
+// high with ready low is backpressure, not idle, and does not touch it, so a
+// gap on the wire is visible here even when the Eject output saw none.
+//
 // Sampling is pre-edge at posedge, same discipline as the shared floonoc_port_monitor.
 // -----------------------------------------------------------------------------
 class floonoc_mesh_link_monitor extends uvm_monitor;
@@ -40,6 +58,8 @@ class floonoc_mesh_link_monitor extends uvm_monitor;
 
   protected bit     l_open [NumRouters][4];
   protected xy_id_t l_eff  [NumRouters][4];
+  // clocks with valid low since the previous handshake on each link (A1)
+  protected int unsigned l_idle [NumRouters][4];
 
   int unsigned n_hops;
   int unsigned n_boundary_valid;
@@ -70,7 +90,10 @@ class floonoc_mesh_link_monitor extends uvm_monitor;
       for (int unsigned r = 0; r < NumRouters; r++) begin
         for (int unsigned d = 0; d < 4; d++) begin
           dir = floo_pkg::route_direction_e'(d);
-          if (vif.valid[r][d] !== 1'b1) continue;
+          if (vif.valid[r][d] !== 1'b1) begin
+            l_idle[r][d]++;
+            continue;
+          end
           if (!has_neighbor(r, dir)) begin
             n_boundary_valid++;
             f = vif.data[r][d];
@@ -86,8 +109,7 @@ class floonoc_mesh_link_monitor extends uvm_monitor;
             h.router  = r;
             h.dir     = dir;
             h.dst_id  = f.hdr.dst_id;
-            h.is_head = !l_open[r][d];
-            if (h.is_head) l_eff[r][d] = f.hdr.dst_id;
+            if (!l_open[r][d]) l_eff[r][d] = f.hdr.dst_id;
             h.eff_dst = l_eff[r][d];
             h.last    = f.hdr.last;
             l_open[r][d] = !f.hdr.last;
@@ -99,8 +121,9 @@ class floonoc_mesh_link_monitor extends uvm_monitor;
             fi = floonoc_flit_item::type_id::create($sformatf("link_r%0d_d%0d", r, d));
             fi.from_flit(f, d, /*is_output*/ 1'b1, 1'b0, $sformatf("R%0d.%s", r, dir_name(d)));
             fi.obs_time = $realtime;
-            // TODO(VIP merge): fill fi.idle_before (valid-low cycles on this link since
-            // the previous handshake) once the VIP item has that field.
+            fi.idle_before = l_idle[r][d];
+
+            l_idle[r][d]   = 0;
             flit_ap[r][d].write(fi);
           end
         end

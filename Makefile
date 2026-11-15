@@ -120,7 +120,7 @@ run-negative-mesh:
 	./scripts/run_verilator.sh run-neg-mesh floonoc_mesh_neg_path_test    'path violation'
 	./scripts/run_verilator.sh run-neg-mesh floonoc_mesh_neg_simul_test   'simultaneity violated: source R[0-9]+'
 	./scripts/run_verilator.sh run-neg-mesh floonoc_mesh_neg_encode_test  'stimulus mismatch at port 0' 'matched=[0-9]+ mismatched=0 pending=0'
-	./scripts/run_verilator.sh run-neg-mesh floonoc_mesh_neg_droplast_test 'packet closure' 'stimulus mismatch at port 0'
+	./scripts/run_verilator.sh run-neg-mesh floonoc_mesh_neg_droplast_test 'packet closure' 'stimulus mismatch at port 0' 'never delivered'
 	./scripts/run_verilator.sh run-neg-mesh floonoc_mesh_neg_locklie_test 'integrity/order mismatch' 'never delivered'
 	@echo "[run-negative-mesh] all 8 fault injections were caught — mesh checkers are effective"
 

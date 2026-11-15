@@ -169,7 +169,7 @@ class floonoc_mesh_hotspot_seq extends uvm_sequence;
           ps.proto   = item;
           ps.len     = len;
           ps.gap_pct = pkt_gap_pct;
-          for (int unsigned m = 1; m < len; m++) begin
+          for (int unsigned m = 0; m < len; m++) begin
             ps.payloads.push_back(payload_t'(0));   // placeholder, replaced below
           end
           ps.payloads[0] = item.payload;

@@ -5,14 +5,20 @@
 // The env creates this component only when the run can produce multi-flit
 // packets (cfg.max_pkt_len > 1), so default runs carry no extra bins at all.
 //
-//   cp_len     packet length: 1, 2, 3..4, 5 and up
-//   cp_hops    router-to-router hops of the head's route (1..MeshDiameter)
-//   x_len_hops length x hops
-//   cp_gapped  some two consecutive flits were more than a clock apart (idle
-//              valid cycles or backpressure, the wire cannot tell them apart)
+//   cp_len       packet length: 1, 2, 3..4, 5 and up
+//   cp_hops      router-to-router hops of the head's route (1..MeshDiameter)
+//   x_len_hops   length x hops
+//   cp_gapped    a non-head flit had idle_before > 0 on the wire: valid was low
+//                for at least one clock inside the packet (measured by the
+//                port/link monitor, so backpressure does NOT count)
+//   cp_stretched some two consecutive flits were handshaken more than 1.5
+//                clocks apart: idle OR backpressure (the old spacing rule)
 //
-// Bins above the longest packet a run draws (5+ with +max_pkt_len=4) are
-// structurally unreachable there: read the number against that ceiling.
+// Ceiling, stated plainly: cp_len's five_up bin ([5:$]) is reachable only
+// with +max_pkt_len >= 5. Under the documented +max_pkt_len=4 it can never
+// fill, so cp_len and x_len_hops top out at 4 of 5 len bins (80%) and the
+// cross at 4/5 of its len row. That is a stimulus limit, not a hole to close
+// by deleting the bin: read those percentages against that ceiling.
 // Tool constraint (see floonoc_cov.sv): sample() arguments, no class members in coverpoints.
 // -----------------------------------------------------------------------------
 class floonoc_mesh_pkt_cov extends uvm_subscriber #(floonoc_packet_obs);
@@ -22,7 +28,7 @@ class floonoc_mesh_pkt_cov extends uvm_subscriber #(floonoc_packet_obs);
   int unsigned n_sampled;
   int unsigned n_multi;
 
-  covergroup pkt_cg with function sample(int unsigned len, int unsigned hops, bit gapped);
+  covergroup pkt_cg with function sample(int unsigned len, int unsigned hops, bit gapped, bit stretched);
     option.per_instance = 1;
     cp_len : coverpoint len {
       bins one        = {1};
@@ -37,6 +43,10 @@ class floonoc_mesh_pkt_cov extends uvm_subscriber #(floonoc_packet_obs);
       bins yes = {1};
       bins no  = {0};
     }
+    cp_stretched : coverpoint stretched {
+      bins yes = {1};
+      bins no  = {0};
+    }
     x_len_hops : cross cp_len, cp_hops;
   endgroup
 
@@ -47,7 +57,7 @@ class floonoc_mesh_pkt_cov extends uvm_subscriber #(floonoc_packet_obs);
 
   virtual function void write(floonoc_packet_obs t);
     if (t.head == null || !id_in_mesh(t.head.src_id) || !id_in_mesh(t.head.dst_id)) return;
-    pkt_cg.sample(t.len, hops_between(t.head.src_id, t.head.dst_id), t.gapped);
+    pkt_cg.sample(t.len, hops_between(t.head.src_id, t.head.dst_id), t.gapped, t.stretched);
     n_sampled++;
     if (t.len > 1) n_multi++;
   endfunction

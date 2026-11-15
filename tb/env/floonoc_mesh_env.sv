@@ -92,14 +92,14 @@ class floonoc_mesh_env extends uvm_env;
     end
     for (int unsigned r = 0; r < NumRouters; r++) begin
       trk_eject[r] = floonoc_packet_tracker::type_id::create($sformatf("trk_eject_r%0d", r), this);
-      trk_eject[r].clk_period = 10ns;
+      trk_eject[r].clk_period = cfg.clk_period;
       trk_eject[r].set_report_id_verbosity("PKT", UVM_LOW);
       if (!cfg.has_link_mon) continue;
       for (int unsigned d = 0; d < 4; d++) begin
         if (!has_neighbor(r, floo_pkg::route_direction_e'(d))) continue;
         trk_link[r][d] = floonoc_packet_tracker::type_id::create(
             $sformatf("trk_link_r%0d_%s", r, dir_name(d)), this);
-        trk_link[r][d].clk_period = 10ns;
+        trk_link[r][d].clk_period = cfg.clk_period;
         trk_link[r][d].set_report_id_verbosity("PKT", UVM_LOW);
       end
     end
@@ -129,26 +129,37 @@ class floonoc_mesh_env extends uvm_env;
 
   // One aggregate packet line, only when multi-flit packets were seen (the
   // default single-flit logs stay byte-identical).
+  // gapped = wire idle cycles inside a packet; stretched = flits more than
+  // 1.5 clocks apart (idle or backpressure). The links part is printed only
+  // when there is a link tap (a passive system bench has none).
   virtual function void report_phase(uvm_phase phase);
-    int unsigned ep_n, ep_m, ep_g, ep_l, lk_n, lk_m, lk_g, lk_l;
+    int unsigned ep_n, ep_m, ep_g, ep_s, ep_l, lk_n, lk_m, lk_g, lk_s, lk_l;
     super.report_phase(phase);
     for (int unsigned r = 0; r < NumRouters; r++) begin
       ep_n += trk_eject[r].n_packets;
       ep_m += trk_eject[r].n_multi;
       ep_g += trk_eject[r].n_gapped;
+      ep_s += trk_eject[r].n_stretched;
       if (trk_eject[r].max_len > ep_l) ep_l = trk_eject[r].max_len;
       for (int unsigned d = 0; d < 4; d++) begin
         if (trk_link[r][d] == null) continue;
         lk_n += trk_link[r][d].n_packets;
         lk_m += trk_link[r][d].n_multi;
         lk_g += trk_link[r][d].n_gapped;
+        lk_s += trk_link[r][d].n_stretched;
         if (trk_link[r][d].max_len > lk_l) lk_l = trk_link[r][d].max_len;
       end
     end
     if (ep_m > 0) begin
-      `uvm_info("PKT", $sformatf(
-        "Eject outputs: packets=%0d multi=%0d gapped=%0d max_len=%0d; links: packets=%0d multi=%0d gapped=%0d max_len=%0d",
-        ep_n, ep_m, ep_g, ep_l, lk_n, lk_m, lk_g, lk_l), UVM_LOW)
+      if (link_mon != null) begin
+        `uvm_info("PKT", $sformatf(
+          "Eject outputs: packets=%0d multi=%0d gapped=%0d stretched=%0d max_len=%0d; links: packets=%0d multi=%0d gapped=%0d stretched=%0d max_len=%0d",
+          ep_n, ep_m, ep_g, ep_s, ep_l, lk_n, lk_m, lk_g, lk_s, lk_l), UVM_LOW)
+      end else begin
+        `uvm_info("PKT", $sformatf(
+          "Eject outputs: packets=%0d multi=%0d gapped=%0d stretched=%0d max_len=%0d",
+          ep_n, ep_m, ep_g, ep_s, ep_l), UVM_LOW)
+      end
     end
   endfunction
 

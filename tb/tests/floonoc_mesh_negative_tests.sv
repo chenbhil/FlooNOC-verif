@@ -149,9 +149,15 @@ endclass : floonoc_mesh_neg_encode_test
 // while the driver's sent_ap still says last = 1. The endpoint agent's
 // stimulus checker reports the mismatch, and the packet never closes: the
 // East link tracker and the Eject tracker at R1 each report "packet closure"
-// at the end of the test (the route lock and the output are left held, which
-// is harmless here because nothing follows). The scoreboard alone cannot see
-// it (it models from the wire, where the flits are consistent).
+// at the end of the test. The scoreboard alone cannot see it (it models from
+// the wire, where the flits are consistent).
+//
+// Lock evidence: the dropped last leaves R1's Eject output locked to the West
+// input. A second, single-flit packet from R(1,1) (a DIFFERENT source) to R1
+// wants that same output through R1's North input, so it must stay blocked
+// and is never delivered ("never delivered" from the scoreboard). A single
+// flit keeps the source's driver from blocking on a full input FIFO.
+// The drain budget is short (the same trick as NM8): a stuck flit never drains.
 class floonoc_mesh_neg_droplast_test extends floonoc_mesh_rung_base;
 
   `uvm_component_utils(floonoc_mesh_neg_droplast_test)
@@ -164,10 +170,15 @@ class floonoc_mesh_neg_droplast_test extends floonoc_mesh_rung_base;
   virtual function void build_phase(uvm_phase phase);
     super.build_phase(phase);
     uvm_config_db#(int)::set(this, "env.ep_0.drv", "drop_last_idx", 2);
+    drain_base_cycles    = 300;
+    drain_per_hop_cycles = 0;
   endfunction
 
   virtual task run_stimulus();
     start_pkt(mk_pkt(mk(0, 1, 0), 3));
+    // Blocked behind the lock left by the dropped last flit. Single flit, so
+    // the driver is not held up by its own stall.
+    start_pkt(mk_pkt(mk(router_idx(1, 1), router_idx(1, 0), 1), 1));
   endtask
 
 endclass : floonoc_mesh_neg_droplast_test

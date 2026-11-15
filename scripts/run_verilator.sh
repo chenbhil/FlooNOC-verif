@@ -506,12 +506,12 @@ case "${1:-}" in
     # Scratch coverage file: a negative run must never overwrite the
     # logs/coverage_mesh.dat evidence produced by the passing smoke run.
     export COV_FILE="logs/coverage_mesh_neg$MESH_TAG.dat"
-    # Optional 4th argument: a second regex that must ALSO match (a "+..."
-    # argument is a plusarg instead, passed to the simulator).
-    EXPECT_RE2=""
-    if [ $# -ge 4 ] && [ "${4#+}" = "$4" ]; then EXPECT_RE2="$4"; fi
+    # Any number of further regexes after the first, each of which must ALSO
+    # match. The first argument starting with "+" and everything after it are
+    # plusargs for the simulator.
+    EXTRA_RES=()
     shift 3
-    if [ -n "$EXPECT_RE2" ]; then shift; fi
+    while [ $# -gt 0 ] && [ "${1#+}" = "$1" ]; do EXTRA_RES+=("$1"); shift; done
     do_sim_mesh "$TESTNAME" "$NEG_LOG" "$@" || {
       echo "[verilator] run-neg-mesh FAILED: simulator crashed instead of reporting (log: $NEG_LOG)" >&2
       exit 1
@@ -529,11 +529,19 @@ case "${1:-}" in
       echo "[verilator] run-neg-mesh FAILED: $TESTNAME did not report expected diagnostic /$EXPECT_RE/" >&2
       exit 1
     fi
-    if [ -n "$EXPECT_RE2" ] && ! grep -Eq "$EXPECT_RE2" "$NEG_LOG"; then
-      echo "[verilator] run-neg-mesh FAILED: $TESTNAME did not also report /$EXPECT_RE2/" >&2
-      exit 1
-    fi
-    echo "[verilator] run-neg-mesh PASS: $TESTNAME failed as intended with /$EXPECT_RE/${EXPECT_RE2:+ and /$EXPECT_RE2/} (log: $NEG_LOG)"
+    EXTRA_MSG=""
+    n_extra=${#EXTRA_RES[@]}
+    i=0
+    while [ "$i" -lt "$n_extra" ]; do
+      re="${EXTRA_RES[$i]}"
+      if ! grep -Eq "$re" "$NEG_LOG"; then
+        echo "[verilator] run-neg-mesh FAILED: $TESTNAME did not also report /$re/" >&2
+        exit 1
+      fi
+      EXTRA_MSG="$EXTRA_MSG and /$re/"
+      i=$((i + 1))
+    done
+    echo "[verilator] run-neg-mesh PASS: $TESTNAME failed as intended with /$EXPECT_RE/$EXTRA_MSG (log: $NEG_LOG)"
     ;;
 
   cov-mesh)

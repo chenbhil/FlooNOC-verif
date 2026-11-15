@@ -23,6 +23,18 @@ run_rungs() { # $1 = run command, rest = rungs ("test" or "test:+plusarg")
       echo "[ladder] STOP: $ladder rung $n ($test) failed — first failing rung" >&2
       exit 1
     fi
+    if [ "$test" = floonoc_mesh_rung11_contend_test ]; then
+      # The lock-under-contention cover must have been hit at least once: a
+      # rung that never reached C_BLOCKED_BY_OPEN_PACKET did not exercise the
+      # wormhole lock against a requester (see floonoc_mesh_router_sva.sv).
+      # Newest log of this rung (the size tag varies with MESH_X/MESH_Y).
+      log=$(ls -t logs/run_"$test"*.log 2>/dev/null | head -1 || true)
+      if [ -z "$log" ] || ! grep -Eq '\[SVA\] C_BLOCKED_BY_OPEN_PACKET .* hits=[1-9]' "$log"; then
+        echo "[ladder] STOP: $ladder rung $n ($test): C_BLOCKED_BY_OPEN_PACKET never hit (log: ${log:-none})" >&2
+        exit 1
+      fi
+      echo "[ladder] $ladder rung $n: C_BLOCKED_BY_OPEN_PACKET hit ($(grep -E 'C_BLOCKED_BY_OPEN_PACKET' "$log" | tr -s ' ' | paste -sd ';' -))"
+    fi
   done
   echo "[ladder] $ladder: all $n rungs PASS"
 }
@@ -72,7 +84,8 @@ case "$ladder" in
       floonoc_mesh_rung9_pkt2_test \
       floonoc_mesh_rung10_pkt4_gap_test \
       floonoc_mesh_rung11_contend_test \
-      floonoc_mesh_rung12_lying_body_test
+      floonoc_mesh_rung12_lying_body_test \
+      floonoc_mesh_rung13_bp_mid_pkt_test
     make run-negative-mesh
     ;;
   *) echo "usage: run_ladder.sh unit|router|mesh" >&2; exit 2 ;;
