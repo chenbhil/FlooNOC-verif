@@ -45,10 +45,28 @@ class floonoc_router_env extends uvm_env;
     for (int unsigned p = 0; p < NumPorts; p++) begin
       trk_in[p]  = floonoc_packet_tracker::type_id::create($sformatf("trk_in_%0d", p), this);
       trk_out[p] = floonoc_packet_tracker::type_id::create($sformatf("trk_out_%0d", p), this);
-      trk_in[p].clk_period  = 10ns;   // tb_top clock; makes `gapped` deterministic
-      trk_out[p].clk_period = 10ns;
+      trk_in[p].clk_period  = cfg.clk_period;   // feeds `stretched` only
+      trk_out[p].clk_period = cfg.clk_period;
     end
     vsqr = floonoc_router_vsequencer::type_id::create("vsqr", this);
+  endfunction
+
+  virtual function void report_phase(uvm_phase phase);
+    int unsigned pk [2][4];   // [side: 0 in, 1 out][packets, multi, gapped, stretched]
+    super.report_phase(phase);
+    foreach (pk[s, k]) pk[s][k] = 0;
+    for (int unsigned p = 0; p < NumPorts; p++) begin
+      pk[0][0] += trk_in[p].n_packets;  pk[0][1] += trk_in[p].n_multi;
+      pk[0][2] += trk_in[p].n_gapped;   pk[0][3] += trk_in[p].n_stretched;
+      pk[1][0] += trk_out[p].n_packets; pk[1][1] += trk_out[p].n_multi;
+      pk[1][2] += trk_out[p].n_gapped;  pk[1][3] += trk_out[p].n_stretched;
+    end
+    `uvm_info("PKT", $sformatf(
+      "in-side  packets=%0d multi=%0d gapped=%0d stretched=%0d",
+      pk[0][0], pk[0][1], pk[0][2], pk[0][3]), UVM_LOW)
+    `uvm_info("PKT", $sformatf(
+      "out-side packets=%0d multi=%0d gapped=%0d stretched=%0d",
+      pk[1][0], pk[1][1], pk[1][2], pk[1][3]), UVM_LOW)
   endfunction
 
   virtual function void connect_phase(uvm_phase phase);

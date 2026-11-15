@@ -9,6 +9,12 @@ class floonoc_router_env_cfg extends uvm_object;
 
   uvm_active_passive_enum port_active [NumPorts];
 
+  // Clock period handed to every packet tracker (both sides). Feeds ONLY the
+  // tracker's `stretched` flag (handshake spacing > 1.5 clocks). The `gapped`
+  // flag is wire-measured by the monitor and does not use it. 10ns = tb_top's
+  // clock (`always #5ns clk = ~clk`, tb/top/tb_top.sv).
+  realtime clk_period = 10ns;
+
   function new(string name = "floonoc_router_env_cfg");
     super.new(name);
     foreach (port_active[p]) port_active[p] = UVM_ACTIVE;

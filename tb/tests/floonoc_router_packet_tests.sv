@@ -7,9 +7,10 @@
 // errors" alone proves nothing.
 //
 // Router at (1,1): North=0 East=1 South=2 West=3 Eject=4.
-// Evidence that must not depend on the packet tracker's `gapped` flag (its
-// definition is being reworked in the VIP) is sampled straight from the port
-// interface pins (idle / stalled cycle counters below).
+// Evidence that must not depend on the packet tracker's flags is sampled
+// straight from the port interface pins (idle / stalled cycle counters below).
+// The tracker flags are checked on top of that: `gapped` (wire-measured idle
+// between flits) must be 0 where no gap was requested and >= 1 where one was.
 // -----------------------------------------------------------------------------
 
 function automatic xy_id_t rung_xy(int unsigned x, int unsigned y);
@@ -173,6 +174,9 @@ class floonoc_rung7_two_flit_test extends floonoc_pkt_rung_base;
     chk(only_output(1), "a packet left an output other than East");
     chk(env.sb.n_packets == 1 && env.sb.n_multi == 1,
         $sformatf("scoreboard packets=%0d multi=%0d, want 1/1", env.sb.n_packets, env.sb.n_multi));
+    // No gap requested: the wire must show no idle clock inside the packet.
+    chk(env.trk_in[4].n_gapped == 0,
+        $sformatf("no gap requested: Eject input packet must not be gapped (n_gapped=%0d)", env.trk_in[4].n_gapped));
   endfunction
 endclass
 
@@ -224,6 +228,13 @@ class floonoc_rung8_gap_lock_test extends floonoc_pkt_rung_base;
         env.trk_out[1].n_packets, env.trk_out[1].max_len));
     chk(idle_in_gap >= 8, $sformatf("Eject input must idle >= 8 cycles inside the packet (saw %0d)", idle_in_gap));
     chk(lock_stall_seen(), "C_LOCK_STALL never fired: the West flit was never held behind the mid-packet Eject lock");
+    // The 8-cycle idle gap is on the Eject input wire: the input-side tracker
+    // must call that packet gapped (and stretched: idle implies a spacing > 1.5
+    // clocks). The West input carries a single flit, so it can never be gapped.
+    chk(env.trk_in[4].n_gapped >= 1,
+        $sformatf("8-cycle idle gap inside the Eject packet: input tracker must report it gapped (n_gapped=%0d)", env.trk_in[4].n_gapped));
+    chk(env.trk_in[4].n_stretched >= 1,
+        $sformatf("8-cycle idle gap inside the Eject packet: input tracker must report it stretched (n_stretched=%0d)", env.trk_in[4].n_stretched));
     chk(in4.items.size() == 6 && in3.items.size() == 1 && out1.items.size() == 7, "unexpected handshake counts");
     if (in4.items.size() == 6 && in3.items.size() == 1 && out1.items.size() == 7) begin
       chk(in3.items[0].accept_time < in4.items[3].accept_time,
@@ -295,6 +306,11 @@ class floonoc_rung9_contend_test extends floonoc_pkt_rung_base;
     chk(stall[3] > 0 || stall[4] > 0,
         $sformatf("neither contending input was stalled (West stall cycles=%0d, Eject stall cycles=%0d)", stall[3], stall[4]));
     chk(lock_stall_seen(), "C_LOCK_STALL never fired: the contention did not hold a requester behind a mid-packet lock");
+    // No gap requested on either input: valid stays high while a flit waits for
+    // ready, so backpressure must not show up as wire idle (gapped stays 0).
+    chk(env.trk_in[3].n_gapped == 0 && env.trk_in[4].n_gapped == 0,
+        $sformatf("no gap requested: contending input packets must not be gapped (West n_gapped=%0d, Eject n_gapped=%0d)",
+                  env.trk_in[3].n_gapped, env.trk_in[4].n_gapped));
     `uvm_info("RUNG9", $sformatf("stall cycles: West=%0d Eject=%0d", stall[3], stall[4]), UVM_LOW)
   endfunction
 endclass
