@@ -20,6 +20,14 @@ function automatic xy_id_t rung_xy(int unsigned x, int unsigned y);
   return d;
 endfunction
 
+// Read-only copy of the SVA lock-stall counter (tb_top drives lock_stall_cycles
+// every clock from floonoc_router_sva). Published through config_db as
+// "sva_probe" so a rung can fail when the lock was never contended.
+class floonoc_sva_probe extends uvm_object;
+  int unsigned lock_stall_cycles;
+  function new(string name = "floonoc_sva_probe"); super.new(name); endfunction
+endclass
+
 // Keeps a clone of every item written to it (with its handshake times).
 class floonoc_flit_rec extends uvm_subscriber #(floonoc_flit_item);
   `uvm_component_utils(floonoc_flit_rec)
@@ -38,13 +46,20 @@ endclass
 class floonoc_pkt_rung_base extends floonoc_smoke_test;
   `uvm_component_utils(floonoc_pkt_rung_base)
   string rung = "RUNG";
+  floonoc_sva_probe sva_probe;
   function new(string name, uvm_component parent); super.new(name, parent); endfunction
   virtual function void build_phase(uvm_phase phase);
     super.build_phase(phase);
     uvm_config_db#(int)::set(this, "env.port_*.drv", "ready_pct", 100);
+    void'(uvm_config_db#(floonoc_sva_probe)::get(this, "", "sva_probe", sva_probe));
   endfunction
   function void chk(bit ok, string msg);
     if (!ok) `uvm_error(rung, msg)
+  endfunction
+  // C_LOCK_STALL (SVA) fired at least once: some input waited while another
+  // input held the output mid-packet. Fails the rung if the probe is missing.
+  function bit lock_stall_seen();
+    return (sva_probe != null) && (sva_probe.lock_stall_cycles > 0);
   endfunction
   function bit lens_are(floonoc_packet_tracker t, int unsigned want[$]);
     if (t.pkt_lens.size() != want.size()) return 0;
@@ -138,6 +153,11 @@ endclass
 
 // Rung 7: 2-flit packet on one input. The lock opens on the head and closes on
 // the last; scoreboard, trackers and wire-derived packet counts agree.
+// What it proves: packet open/close and `last` handling ONLY. Its body flit
+// repeats the head's dst_id, so it cannot tell a route lock from per-flit
+// routing, and it has no competitor, so it says nothing about the arbiter lock.
+// The route lock is proven by rung 10 (lying body); the arbiter lock by rungs
+// 8, 9 and 11 (competing inputs for one output).
 class floonoc_rung7_two_flit_test extends floonoc_pkt_rung_base;
   `uvm_component_utils(floonoc_rung7_two_flit_test)
   function new(string name, uvm_component parent); super.new(name, parent); exp_matched = 2; rung = "RUNG7"; endfunction
@@ -162,6 +182,9 @@ endclass
 // Eject flit, although it arrived (input handshake) before the 4th was sent.
 // The gap itself is measured on the Eject input pins (valid_in low while
 // exactly 3 flits have been accepted), not from handshake spacing.
+// What it tests: the arbiter lock across an IDLE gap inside a packet, with the
+// sink always ready (ready_pct 100), so the packet never backs up. It does NOT
+// test a packet longer than the FIFOs under backpressure; rung 11 does that.
 class floonoc_rung8_gap_lock_test extends floonoc_pkt_rung_base;
   `uvm_component_utils(floonoc_rung8_gap_lock_test)
   floonoc_flit_rec in4, in3, out1;
@@ -200,6 +223,7 @@ class floonoc_rung8_gap_lock_test extends floonoc_pkt_rung_base;
     chk(lens_are(env.trk_out[1], '{6, 1}), $sformatf("East must deliver packets {6,1} in order (got %0d packets, max_len %0d)",
         env.trk_out[1].n_packets, env.trk_out[1].max_len));
     chk(idle_in_gap >= 8, $sformatf("Eject input must idle >= 8 cycles inside the packet (saw %0d)", idle_in_gap));
+    chk(lock_stall_seen(), "C_LOCK_STALL never fired: the West flit was never held behind the mid-packet Eject lock");
     chk(in4.items.size() == 6 && in3.items.size() == 1 && out1.items.size() == 7, "unexpected handshake counts");
     if (in4.items.size() == 6 && in3.items.size() == 1 && out1.items.size() == 7) begin
       chk(in3.items[0].accept_time < in4.items[3].accept_time,
@@ -213,9 +237,9 @@ endclass
 
 // Rung 9: West and Eject inject 4-flit packets to East in the same cycle. The
 // output must show two whole packets (lengths {4,4}, one source each, never
-// interleaved) and the loser must have been stalled while the winner held the
-// output: exactly one of the two inputs shows valid_in && !ready_in cycles
-// (counted on the pins). The lock-stall SVA cover (C_LOCK_STALL) fires too.
+// interleaved) and a contender must have been stalled: at least one of the two
+// inputs shows valid_in && !ready_in cycles (counted on the pins). The
+// lock-stall SVA cover (C_LOCK_STALL) must fire: checked, not just recorded.
 class floonoc_rung9_contend_test extends floonoc_pkt_rung_base;
   `uvm_component_utils(floonoc_rung9_contend_test)
   floonoc_flit_rec out1;
@@ -263,8 +287,14 @@ class floonoc_rung9_contend_test extends floonoc_pkt_rung_base;
     end else begin
       chk(0, "East did not deliver 8 flits");
     end
-    chk((stall[3] > 0) != (stall[4] > 0),
-        $sformatf("exactly the losing input must be stalled (West stall cycles=%0d, Eject stall cycles=%0d)", stall[3], stall[4]));
+    // At least one input must have been stalled. Not "exactly one": both
+    // requests reach the arbiter together, but how many cycles a loser waits
+    // (and whether its input FIFO ever fills, which is what ready_in shows)
+    // depends on arbitration order and FIFO depth. Asserting exactly one
+    // would pin those implementation choices, not the lock.
+    chk(stall[3] > 0 || stall[4] > 0,
+        $sformatf("neither contending input was stalled (West stall cycles=%0d, Eject stall cycles=%0d)", stall[3], stall[4]));
+    chk(lock_stall_seen(), "C_LOCK_STALL never fired: the contention did not hold a requester behind a mid-packet lock");
     `uvm_info("RUNG9", $sformatf("stall cycles: West=%0d Eject=%0d", stall[3], stall[4]), UVM_LOW)
   endfunction
 endclass
@@ -298,5 +328,44 @@ class floonoc_rung10_lying_body_test extends floonoc_pkt_rung_base;
     end else begin
       chk(0, "East did not deliver 4 flits");
     end
+  endfunction
+endclass
+
+// Rung 11: rung 8's traffic (6-flit Eject -> East packet with an 8-cycle gap,
+// West single flit to East injected in the gap) with the East sink ready only
+// ~30% of cycles (ready_pct 30 on every sink; the ready draws come from the
+// bench's $urandom stream, which Verilator runs with a fixed default seed, so
+// the run repeats). This is the rung that holds the lock ACROSS BACKPRESSURE:
+// the packet is stalled mid-way on the output pins, and the arbiter must still
+// keep East on Eject until its 6th flit. Checks inherited from rung 8: lengths
+// {6,1}, all six Eject flits before the West flit, C_LOCK_STALL fired. Added
+// here: the backpressure itself is measured on the East pins.
+class floonoc_rung11_backpressure_test extends floonoc_rung8_gap_lock_test;
+  `uvm_component_utils(floonoc_rung11_backpressure_test)
+  // East valid_out && !ready_out cycles between its first and its last flit
+  // (window: at least one and fewer than six flits already delivered).
+  int unsigned bp_cycles;
+  function new(string name, uvm_component parent); super.new(name, parent); rung = "RUNG11"; endfunction
+  virtual function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    uvm_config_db#(int)::set(this, "env.port_*.drv", "ready_pct", 30);
+  endfunction
+  virtual task run_stimulus();
+    virtual floonoc_port_if v1 = env.port[1].drv.vif;
+    bit done = 1'b0;
+    fork
+      begin super.run_stimulus(); done = 1'b1; end
+      forever begin
+        @(posedge v1.clk);
+        if (out1.items.size() >= 1 && out1.items.size() < 6 &&
+            v1.valid_out === 1'b1 && v1.ready_out !== 1'b1) bp_cycles++;
+      end
+    join_none
+    wait (done);
+  endtask
+  virtual function void check_phase(uvm_phase phase);
+    super.check_phase(phase);
+    chk(bp_cycles > 0, $sformatf("East was never backpressured mid-packet (valid_out && !ready_out cycles=%0d): the lock was not tested under stall", bp_cycles));
+    `uvm_info(rung, $sformatf("mid-packet backpressure cycles on East: %0d", bp_cycles), UVM_LOW)
   endfunction
 endclass

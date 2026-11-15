@@ -36,6 +36,8 @@ module floonoc_router_sva
   input logic [NumPorts-1:0]  arb_out_last
 );
 
+  logic [NumPorts-1:0]        lock_stall_vec;
+
   for (genvar p = 0; p < NumPorts; p++) begin : gen_port_sva
 
     // TB-side obligation: our driver must hold valid until the DUT accepts.
@@ -81,9 +83,24 @@ module floonoc_router_sva
       end
     end
 
-    C_LOCK_STALL : cover property (@(posedge clk) disable iff (!rst_n)
-      mid_q && ((arb_valid[p] & ~arb_ready[p] & ~owner_q) != '0));
+    // Same condition as C_LOCK_STALL, as a wire, so the cover and the
+    // counter below cannot drift apart.
+    assign lock_stall_vec[p] = mid_q && ((arb_valid[p] & ~arb_ready[p] & ~owner_q) != '0);
 
+    C_LOCK_STALL : cover property (@(posedge clk) disable iff (!rst_n)
+      lock_stall_vec[p]);
+
+  end
+
+  // Checked witness of C_LOCK_STALL: counts port-cycles on which the cover
+  // condition holds (sum over ports), outside reset. The rungs that must
+  // exercise the lock read it through tb_top's floonoc_sva_probe and fail
+  // when it is 0, so the cover cannot pass silently. Not printed by default:
+  // the default log lines (and the trace gate) do not change.
+  logic [31:0] lock_stall_cycles;
+  always_ff @(posedge clk) begin
+    if (!rst_n) lock_stall_cycles <= '0;
+    else        lock_stall_cycles <= lock_stall_cycles + 32'($countones(lock_stall_vec));
   end
 
 endmodule : floonoc_router_sva

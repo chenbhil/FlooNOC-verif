@@ -80,7 +80,7 @@ run-negative:
 	./scripts/run_verilator.sh run-neg floonoc_neg_route_test   'unexpected flit|integrity/order mismatch|never delivered'
 	./scripts/run_verilator.sh run-neg floonoc_neg_stall_test   'forward progress stopped'
 	./scripts/run_verilator.sh run-neg floonoc_neg_encode_test  'stimulus mismatch at port 4' 'matched=[0-9]+ mismatched=0 pending=0'
-	./scripts/run_verilator.sh run-neg floonoc_neg_droplast_test 'stimulus mismatch at port 4' 'packet closure'
+	./scripts/run_verilator.sh run-neg floonoc_neg_droplast_test 'stimulus mismatch at port 4' 'packet closure' 'never delivered'
 	./scripts/run_verilator.sh run-neg floonoc_neg_locklie_test 'unexpected flit|never delivered'
 	@echo "[run-negative] all 6 fault injections were caught — checkers are effective"
 

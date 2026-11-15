@@ -34,9 +34,17 @@ class floonoc_smoke_test extends uvm_test;
   virtual function void build_phase(uvm_phase phase);
     super.build_phase(phase);
     env = floonoc_router_env::type_id::create("env", this);
+    // Read here and handed to the sequence (spec 4.9 says "through the env cfg
+    // objects"; equivalent here: the knobs reach only floonoc_smoke_seq, which
+    // this test starts itself, and no VIP component reads them).
     void'($value$plusargs("max_pkt_len=%d", max_pkt_len));
     void'($value$plusargs("pkt_gap_pct=%d", pkt_gap_pct));
-    if (max_pkt_len < 1) max_pkt_len = 1;
+    if (max_pkt_len == 0) begin
+      `uvm_fatal("TEST", "+max_pkt_len must be >= 1 (1 = single-flit packets, the default)")
+    end
+    if (pkt_gap_pct > 100) begin
+      `uvm_fatal("TEST", $sformatf("+pkt_gap_pct=%0d is a percentage: must be 0..100", pkt_gap_pct))
+    end
   endfunction
 
   // The stimulus. Derived tests override only this; watchdogs, drain and the

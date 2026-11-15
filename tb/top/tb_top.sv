@@ -171,11 +171,18 @@ module tb_top;
     .arb_out_last  ( sva_arb_out_last )
   );
 
+  // Copy of the SVA lock-stall counter, read by the ladder rungs through
+  // config_db (floonoc_sva_probe, floonoc_router_packet_tests.sv). A plain
+  // object, not a signal: the test reads it at check_phase.
+  floonoc_sva_probe sva_probe = new();
+  always @(posedge clk) sva_probe.lock_stall_cycles = i_sva.lock_stall_cycles;
+
   // ---------------------------------------------------------------------------
   // UVM entry
   // ---------------------------------------------------------------------------
   initial begin
     uvm_config_db#(virtual floonoc_port_if)::set(null, "uvm_test_top.env.vsqr", "clk_vif", pif[0]);
+    uvm_config_db#(floonoc_sva_probe)::set(null, "*", "sva_probe", sva_probe);
     run_test();
   end
 

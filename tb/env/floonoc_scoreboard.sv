@@ -64,6 +64,14 @@ class floonoc_scoreboard extends uvm_scoreboard;
   int unsigned           n_packets;   // packets closed on the input side
   int unsigned           n_multi;     // ... of which longer than one flit
 
+  // Output-side packet state per (source input, output port), wire-derived and
+  // independent of the input-side model above: is a packet from this source
+  // open on this output? Keyed per output, not per source: packets from one
+  // input can be in flight on two outputs at once (the input serialises them,
+  // the outputs drain at their own pace), so a per-source record would
+  // misattribute flits. Feeds the routing check in write_out.
+  protected bit          out_open_v [NumPorts][NumPorts];
+
   function new(string name, uvm_component parent);
     super.new(name, parent);
     in_imp  = new("in_imp", this);
@@ -128,6 +136,8 @@ class floonoc_scoreboard extends uvm_scoreboard;
   // Output handshake delivered by the DUT -> match oldest expectation
   virtual function void write_out(floonoc_flit_item t);
     floonoc_flit_item exp;
+    bit out_was_open;
+    bit head_here;
     int unsigned src = tag_port(t.src_id);
     n_delivered++;
 
@@ -137,6 +147,12 @@ class floonoc_scoreboard extends uvm_scoreboard;
       `uvm_error("SB", $sformatf("output flit with unknown src encoding: %s", t.convert2string()))
       return;
     end
+    // Output-side wire state for (source, output), advanced BEFORE any early
+    // return below so one bad flit does not turn the rest of its packet into
+    // false heads.
+    out_was_open = out_open_v[src][t.out_port];
+    out_open_v[src][t.out_port] = !t.last;
+
     if (expected[src][t.out_port].size() == 0) begin
       n_mismatched++;
       `uvm_error("SB", $sformatf(
@@ -148,15 +164,22 @@ class floonoc_scoreboard extends uvm_scoreboard;
     // R6: per-pair ordering — the oldest pending flit must be this one
     exp = expected[src][t.out_port].pop_front();
 
-    // R1: routing — against the expectation stored with the flit (its packet
-    // head's output), NOT the observed flit's own dst_id: a body flit's dst_id
-    // is never used for routing. The queue is already keyed by the observed
-    // output, so this holds by construction; kept as a guard.
-    if (exp.out_port != t.out_port) begin
+    // R1: routing, checked independently of the queue above (which is keyed
+    // by the output the flit was observed on, so it cannot catch a misroute by
+    // itself). A HEAD is the first flit of a packet from this source on this
+    // output (output-side state above): its output must be the one XY routing
+    // gives for the head's OWN dst_id. A BODY flit is accepted on this output
+    // only because the open packet from this source took it here; its own
+    // dst_id is never consulted (the lying-body rungs rely on that). A body that
+    // a DUT sends to another output starts a "head" there and is caught by the
+    // head check or by the expectation queue.
+    head_here = !out_was_open;
+    if (head_here && 32'(exp_out_port(t.dst_id)) != t.out_port) begin
       n_mismatched++;
       `uvm_error("SB", $sformatf(
-        "routing violation: flit for (%0d,%0d) seen at port %0d(%s), expected %0d(%s)",
-        t.dst_id.x, t.dst_id.y, t.out_port, dir_name(t.out_port), exp.out_port, dir_name(exp.out_port)))
+        "routing violation: head from input %0d for (%0d,%0d) left at port %0d(%s), XY routing gives %0d(%s)",
+        src, t.dst_id.x, t.dst_id.y, t.out_port, dir_name(t.out_port),
+        32'(exp_out_port(t.dst_id)), dir_name(32'(exp_out_port(t.dst_id)))))
       return;
     end
 
