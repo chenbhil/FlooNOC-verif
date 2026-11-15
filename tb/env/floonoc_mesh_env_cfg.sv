@@ -16,6 +16,12 @@ class floonoc_mesh_env_cfg extends uvm_object;
   bit                     has_link_mon = 1'b1;
   // Virtual sequencer (stimulus). Pointless when every port is passive.
   bit                     has_vsqr     = 1'b1;
+  // Packet stimulus knobs, read ONCE from +max_pkt_len / +pkt_gap_pct by
+  // floonoc_mesh_smoke_test and handed to the sequences through this object.
+  // Defaults (1, 0) = today's single-flit traffic. max_pkt_len > 1 also makes
+  // the env build the packet coverage.
+  int unsigned            max_pkt_len  = 1;
+  int unsigned            pkt_gap_pct  = 0;
 
   function new(string name = "floonoc_mesh_env_cfg");
     super.new(name);

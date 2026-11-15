@@ -143,3 +143,64 @@ class floonoc_mesh_neg_encode_test extends floonoc_mesh_smoke_test;
   endfunction
 
 endclass : floonoc_mesh_neg_encode_test
+
+
+// NM7: drop hdr.last on the LAST flit of a 3-flit packet (R0 -> R1) on the wire
+// while the driver's sent_ap still says last = 1. The endpoint agent's
+// stimulus checker reports the mismatch, and the packet never closes: the
+// East link tracker and the Eject tracker at R1 each report "packet closure"
+// at the end of the test (the route lock and the output are left held, which
+// is harmless here because nothing follows). The scoreboard alone cannot see
+// it (it models from the wire, where the flits are consistent).
+class floonoc_mesh_neg_droplast_test extends floonoc_mesh_rung_base;
+
+  `uvm_component_utils(floonoc_mesh_neg_droplast_test)
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+    exp_matched = 3;
+  endfunction
+
+  virtual function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    uvm_config_db#(int)::set(this, "env.ep_0.drv", "drop_last_idx", 2);
+  endfunction
+
+  virtual task run_stimulus();
+    start_pkt(mk_pkt(mk(0, 1, 0), 3));
+  endtask
+
+endclass : floonoc_mesh_neg_droplast_test
+
+
+// NM8: a lying-body packet (R(0,0) -> R(1,1), bodies naming other routers)
+// whose first body flit the scoreboard models by its OWN dst_id, i.e. a model
+// that ignores the route lock (sb knob ignore_lock_idx = 0). The DUT delivers
+// every flit at R(1,1), so the model's expectations no longer fit: integrity /
+// order mismatch at R(1,1) and the misfiled flit is never delivered.
+class floonoc_mesh_neg_locklie_test extends floonoc_mesh_rung_base;
+
+  `uvm_component_utils(floonoc_mesh_neg_locklie_test)
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+    exp_matched = 4;
+  endfunction
+
+  virtual function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    uvm_config_db#(int)::set(this, "env.sb", "ignore_lock_idx", 0);
+    // The mis-modeled expectation can never drain; keep the budget short.
+    drain_base_cycles    = 300;
+    drain_per_hop_cycles = 0;
+  endfunction
+
+  virtual task run_stimulus();
+    floonoc_packet_seq ps = mk_pkt(mk(router_idx(0, 0), router_idx(1, 1), 0), 4);
+    ps.body_dst.push_back(router_id(router_idx(0, 1)));
+    ps.body_dst.push_back(router_id(router_idx(1, 0)));
+    ps.body_dst.push_back(router_id(router_idx(0, 1)));
+    start_pkt(ps);
+  endtask
+
+endclass : floonoc_mesh_neg_locklie_test

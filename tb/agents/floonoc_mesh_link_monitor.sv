@@ -12,6 +12,21 @@
 //                             forward-progress watchdog timeout, with no
 //                             hint of where the flit went.
 //
+// Packet attribution (multi-flit): per link, open-packet state derived from the
+// wire only. The flit after a `last` flit (or the first after reset) is a head
+// and its dst_id is the packet's effective destination; a flit while a packet
+// is open is a body and inherits the head's dst_id, whatever its own dst_id
+// says (a lying body). One output link carries one packet at a time (the
+// router's wormhole lock), so one state per link is enough. Two packets from
+// DIFFERENT sources interleaving on a link would be mis-attributed here, but
+// that is exactly what the per-link floonoc_packet_tracker (flit_ap) reports
+// (src_id changes inside a packet); two packets from the SAME source cannot
+// interleave because their flits share one input FIFO and the source sends
+// them one after the other.
+//
+// flit_ap[r][d]: every handshake as a base floonoc_flit_item, one analysis
+// port per directed link, feeding that link's packet tracker.
+//
 // Sampling is pre-edge at posedge, same discipline as the shared floonoc_port_monitor.
 // -----------------------------------------------------------------------------
 class floonoc_mesh_link_monitor extends uvm_monitor;
@@ -21,6 +36,10 @@ class floonoc_mesh_link_monitor extends uvm_monitor;
   virtual floonoc_mesh_link_if vif;
 
   uvm_analysis_port #(floonoc_mesh_hop_item) hop_ap;
+  uvm_analysis_port #(floonoc_flit_item)     flit_ap [NumRouters][4];
+
+  protected bit     l_open [NumRouters][4];
+  protected xy_id_t l_eff  [NumRouters][4];
 
   int unsigned n_hops;
   int unsigned n_boundary_valid;
@@ -28,6 +47,9 @@ class floonoc_mesh_link_monitor extends uvm_monitor;
   function new(string name, uvm_component parent);
     super.new(name, parent);
     hop_ap = new("hop_ap", this);
+    for (int unsigned r = 0; r < NumRouters; r++)
+      for (int unsigned d = 0; d < 4; d++)
+        flit_ap[r][d] = new($sformatf("flit_ap_r%0d_d%0d", r, d), this);
   endfunction
 
   virtual function void build_phase(uvm_phase phase);
@@ -39,6 +61,7 @@ class floonoc_mesh_link_monitor extends uvm_monitor;
 
   virtual task run_phase(uvm_phase phase);
     floonoc_mesh_hop_item h;
+    floonoc_flit_item     fi;
     flit_t                f;
     floo_pkg::route_direction_e     dir;
     wait (vif.rst_n === 1'b1);
@@ -63,11 +86,22 @@ class floonoc_mesh_link_monitor extends uvm_monitor;
             h.router  = r;
             h.dir     = dir;
             h.dst_id  = f.hdr.dst_id;
+            h.is_head = !l_open[r][d];
+            if (h.is_head) l_eff[r][d] = f.hdr.dst_id;
+            h.eff_dst = l_eff[r][d];
+            h.last    = f.hdr.last;
+            l_open[r][d] = !f.hdr.last;
             h.src_id  = f.hdr.src_id;
             h.payload = f.payload;
             n_hops++;
             `uvm_info("LINKMON", {"hop: ", h.convert2string()}, UVM_HIGH)
             hop_ap.write(h);
+            fi = floonoc_flit_item::type_id::create($sformatf("link_r%0d_d%0d", r, d));
+            fi.from_flit(f, d, /*is_output*/ 1'b1, 1'b0, $sformatf("R%0d.%s", r, dir_name(d)));
+            fi.obs_time = $realtime;
+            // TODO(VIP merge): fill fi.idle_before (valid-low cycles on this link since
+            // the previous handshake) once the VIP item has that field.
+            flit_ap[r][d].write(fi);
           end
         end
       end

@@ -66,7 +66,11 @@ case "$ladder" in
       floonoc_mesh_rung5_parallel_test \
       "floonoc_mesh_passive_test:+ep0_stub" \
       floonoc_mesh_smoke_test \
-      "floonoc_mesh_hotspot_test:+hs_mode=ring +hs_fill"
+      "floonoc_mesh_hotspot_test:+hs_mode=ring +hs_fill" \
+      floonoc_mesh_rung9_pkt2_test \
+      floonoc_mesh_rung10_pkt4_gap_test \
+      floonoc_mesh_rung11_contend_test \
+      floonoc_mesh_rung12_lying_body_test
     make run-negative-mesh
     ;;
   *) echo "usage: run_ladder.sh unit|router|mesh" >&2; exit 2 ;;

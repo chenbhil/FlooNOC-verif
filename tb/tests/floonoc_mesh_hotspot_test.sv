@@ -15,6 +15,8 @@
 //   +hs_fill         fill every buffer on each source's path
 //   +hs_hold=0|1     hold T's Eject stalled at the start (default 1)
 //   +hs_hold_cycles=<H>
+//   +max_pkt_len=N +pkt_gap_pct=P   (smoke test base) K stays a FLIT count,
+//                    grouped into packets of 1..N flits
 // Run:  make run-mesh TEST=floonoc_mesh_hotspot_test MESH_X=5 MESH_Y=5 \
 //         PLUSARGS="+hs_mode=ring +hs_fill"
 // -----------------------------------------------------------------------------
@@ -63,6 +65,8 @@ class floonoc_mesh_hotspot_test extends floonoc_mesh_smoke_test;
     seq.hold         = (hold != 0);
     seq.hold_cycles  = hold_cycles;
     seq.late_src_idx = late_src_idx;
+    seq.max_pkt_len  = env.cfg.max_pkt_len;
+    seq.pkt_gap_pct  = env.cfg.pkt_gap_pct;
     if (env.vsqr == null) begin
       `uvm_fatal("TEST", "this test starts a virtual sequence: set floonoc_mesh_env_cfg.has_vsqr = 1")
     end
