@@ -174,8 +174,11 @@ module tb_top;
   // Copy of the SVA lock-stall counter, read by the ladder rungs through
   // config_db (floonoc_sva_probe, floonoc_router_packet_tests.sv). A plain
   // object, not a signal: the test reads it at check_phase.
+  // Sampled at negedge, not posedge: the counter is updated on posedge, so a
+  // posedge copy would read the value from one cycle earlier. At negedge the
+  // copy already includes every posedge update so far.
   floonoc_sva_probe sva_probe = new();
-  always @(posedge clk) sva_probe.lock_stall_cycles = i_sva.lock_stall_cycles;
+  always @(negedge clk) sva_probe.lock_stall_cycles = i_sva.lock_stall_cycles;
 
   // ---------------------------------------------------------------------------
   // UVM entry

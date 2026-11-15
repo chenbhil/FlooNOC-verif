@@ -26,6 +26,8 @@
 // stretched some two consecutive flits were handshaken more than 1.5 clocks
 //           apart, idle OR backpressure. Needs clk_period (same time unit as
 //           $realtime in the VIP); 0 = use the smallest spacing seen.
+//           gapped implies stretched only when clk_period is set: with 0 the
+//           learned "clock" can be shorter than an idle gap (see pkt_cov).
 //
 // reset() clears the open-packet state (not the counters), for a bench that
 // resets mid-run.

@@ -26,7 +26,7 @@ class floonoc_mesh_env_cfg extends uvm_object;
   // (two flits more than 1.5 clocks apart, idle OR backpressure) needs it.
   // The default matches tb_top_mesh's clock (`always #5ns clk = ~clk`, so
   // 10ns). Change it here if that clock ever changes; "gapped" does not use it.
-  time                    clk_period   = 10ns;
+  realtime                clk_period   = 10ns;
 
   function new(string name = "floonoc_mesh_env_cfg");
     super.new(name);

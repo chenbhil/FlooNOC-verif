@@ -22,9 +22,10 @@
 #   run_verilator.sh build-mesh            - compile the mesh bench
 #   run_verilator.sh run-mesh [+plusargs]  - execute the mesh UVM smoke test
 #                                            (expects PASS)
-#   run_verilator.sh run-neg-mesh <test> <re>
+#   run_verilator.sh run-neg-mesh <test> <re> [<re2> ...]
 #                                          - run a mesh negative test (expects a
-#                                            controlled FAIL matching <re>)
+#                                            controlled FAIL matching <re>, and
+#                                            each extra <re2> too)
 #   run_verilator.sh run-mesh-test <test> [+plusargs] - run-mesh for one named test (ladder)
 #   run_verilator.sh cov-mesh              - mesh coverage report
 #
@@ -572,7 +573,7 @@ case "${1:-}" in
     ;;
 
   *)
-    echo "usage: $0 {lint|build [fst|vcd]|run [+plusargs]|run-neg <test> <re>|waves|waves-vcd|lint-mesh|lint-mesh-uvm|build-mesh|run-mesh [+plusargs]|run-neg-mesh <test> <re> [+plusargs]|cov-mesh}" >&2
+    echo "usage: $0 {lint|build [fst|vcd]|run [+plusargs]|run-neg <test> <re> [<re2> ...]|waves|waves-vcd|lint-mesh|lint-mesh-uvm|build-mesh|run-mesh [+plusargs]|run-neg-mesh <test> <re> [<re2> ...] [+plusargs]|cov-mesh}" >&2
     exit 2
     ;;
 esac

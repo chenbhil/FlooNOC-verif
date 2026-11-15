@@ -21,6 +21,9 @@
 // Fed from the port MONITORS: write_in gets every input handshake (keyed on
 // the physical input port, item.in_port), write_out every output handshake
 // (source port recovered from hdr.src_id via tag_port()).
+//
+// A bench that resets mid-run must call reset(): it clears the open-packet
+// state on both sides (not the counters), like floonoc_packet_tracker::reset().
 // -----------------------------------------------------------------------------
 `uvm_analysis_imp_decl(_in)
 `uvm_analysis_imp_decl(_out)
@@ -71,6 +74,18 @@ class floonoc_scoreboard extends uvm_scoreboard;
   // the outputs drain at their own pace), so a per-source record would
   // misattribute flits. Feeds the routing check in write_out.
   protected bit          out_open_v [NumPorts][NumPorts];
+
+  // Clears the open-packet state of both sides: the input-side open flag,
+  // expected output and length per input port, and the output-side open flag
+  // per (source, output). Counters are kept. No caller in the current benches.
+  function void reset();
+    for (int p = 0; p < NumPorts; p++) begin
+      open_v[p]   = 1'b0;
+      open_eo[p]  = 0;
+      open_len[p] = 0;
+      for (int o = 0; o < NumPorts; o++) out_open_v[p][o] = 1'b0;
+    end
+  endfunction
 
   function new(string name, uvm_component parent);
     super.new(name, parent);

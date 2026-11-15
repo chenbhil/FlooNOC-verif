@@ -28,12 +28,18 @@ run_rungs() { # $1 = run command, rest = rungs ("test" or "test:+plusarg")
       # rung that never reached C_BLOCKED_BY_OPEN_PACKET did not exercise the
       # wormhole lock against a requester (see floonoc_mesh_router_sva.sv).
       # Newest log of this rung (the size tag varies with MESH_X/MESH_Y).
+      # The cover is an input-FIFO-full proxy and depends on the depth (see
+      # floonoc_mesh_router_sva.sv): the check is only defined at depth 2.
+      if [ "${MESH_IN_FIFO_DEPTH:-2}" != 2 ]; then
+        echo "[ladder] $ladder rung $n: skipping the C_BLOCKED_BY_OPEN_PACKET hit check: FIFO depth != 2 (MESH_IN_FIFO_DEPTH=${MESH_IN_FIFO_DEPTH})"
+      else
       log=$(ls -t logs/run_"$test"*.log 2>/dev/null | head -1 || true)
       if [ -z "$log" ] || ! grep -Eq '\[SVA\] C_BLOCKED_BY_OPEN_PACKET .* hits=[1-9]' "$log"; then
         echo "[ladder] STOP: $ladder rung $n ($test): C_BLOCKED_BY_OPEN_PACKET never hit (log: ${log:-none})" >&2
         exit 1
       fi
       echo "[ladder] $ladder rung $n: C_BLOCKED_BY_OPEN_PACKET hit ($(grep -E 'C_BLOCKED_BY_OPEN_PACKET' "$log" | tr -s ' ' | paste -sd ';' -))"
+      fi
     fi
   done
   echo "[ladder] $ladder: all $n rungs PASS"

@@ -36,6 +36,8 @@
 // default logs are unchanged; scripts/run_ladder.sh requires hits > 0 for
 // rung 11 (the contention rung), which is what makes that rung fail when the
 // lock is never exercised.
+// The ladder's hit check is defined only at MESH_IN_FIFO_DEPTH=2; at any other
+// depth run_ladder.sh prints a skip line for it instead of stopping.
 //
 // Deliberately NOT asserted here:
 //  - XYDirectionNotAllowed / NoLoopback. These are the DUT's OWN assertions

@@ -32,18 +32,25 @@ class floonoc_smoke_test extends uvm_test;
   endfunction
 
   virtual function void build_phase(uvm_phase phase);
+    int v, vs;
     super.build_phase(phase);
     env = floonoc_router_env::type_id::create("env", this);
     // Read here and handed to the sequence (spec 4.9 says "through the env cfg
     // objects"; equivalent here: the knobs reach only floonoc_smoke_seq, which
     // this test starts itself, and no VIP component reads them).
-    void'($value$plusargs("max_pkt_len=%d", max_pkt_len));
-    void'($value$plusargs("pkt_gap_pct=%d", pkt_gap_pct));
-    if (max_pkt_len == 0) begin
-      `uvm_fatal("TEST", "+max_pkt_len must be >= 1 (1 = single-flit packets, the default)")
+    // Signed reads (as in floonoc_mesh_smoke_test): a negative value must be
+    // rejected here, not wrap to a huge unsigned count.
+    if ($value$plusargs("max_pkt_len=%d", vs)) begin
+      if (vs < 1 || vs > 64) begin
+        `uvm_fatal("TEST", $sformatf("+max_pkt_len=%0d is outside 1..64 (1 = single-flit packets, the default)", vs))
+      end
+      max_pkt_len = unsigned'(vs);
     end
-    if (pkt_gap_pct > 100) begin
-      `uvm_fatal("TEST", $sformatf("+pkt_gap_pct=%0d is a percentage: must be 0..100", pkt_gap_pct))
+    if ($value$plusargs("pkt_gap_pct=%d", v)) begin
+      if (v < 0 || v > 100) begin
+        `uvm_fatal("TEST", $sformatf("+pkt_gap_pct=%0d is a percentage: must be 0..100", v))
+      end
+      pkt_gap_pct = unsigned'(v);
     end
   endfunction
 

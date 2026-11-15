@@ -325,21 +325,23 @@ endclass : floonoc_mesh_rung10_pkt4_gap_test
 // B = R(1,0) both go to R(1,1); both packets leave R(1,0) through its North
 // output, A arriving from the West input, B from the Eject input.
 //
-// Determinism: A (the FIRST packet, with an idle gap of 3 cycles inside it,
-// before its third flit) is started alone. B is started only once A's head has
-// crossed the shared link, so A owns the North output's lock before B's head
-// exists at the router. The winner is therefore A by construction, and the
-// rung fatals if it is not. B's head then waits behind A's lock, through A's
-// idle cycles.
+// Determinism: A (the FIRST packet, with an idle gap of 8 cycles inside it,
+// before its third flit) is started alone. B is started only once A's flit 1
+// has crossed the shared link, so A owns the North output's lock before B's
+// head exists at the router. The winner is therefore A by construction, and
+// the rung fatals if it is not. B's head reaches the router during A's idle
+// gap, between A's flit 1 and A's flit 2 on the shared link, and waits there
+// behind A's lock until A's last flit has left.
 //
 // Asserts: the shared link carries two packets of length 4 (the tracker would
-// report an interleave as a src_id change); B's head crosses the link only
-// after A's last flit; B really waited (its head was accepted by the router
-// before A's last flit left); and A's packet, the lock holder, shows wire idle
-// inside it (gapped on the shared link), i.e. the lock was held across idle
-// cycles while a competitor was queued. Breaking the arbiter lock breaks the
-// interleave check; removing the contention breaks the wait check. The
-// C_BLOCKED_BY_OPEN_PACKET hit count is checked by scripts/run_ladder.sh.
+// report an interleave as a src_id change); B's head is accepted inside A's
+// gap (after A's flit 1 and before A's flit 2 crossed the shared link); B's
+// head crosses the link only after A's last flit; A's packet, the lock holder,
+// shows wire idle inside it (gapped on the shared link), i.e. the lock was
+// held across idle cycles while a competitor was queued. Breaking the arbiter
+// lock breaks the interleave check; removing the contention breaks the window
+// and wait checks. The C_BLOCKED_BY_OPEN_PACKET hit count is checked by
+// scripts/run_ladder.sh.
 class floonoc_mesh_rung11_contend_test extends floonoc_mesh_pkt_rung_base;
   `uvm_component_utils(floonoc_mesh_rung11_contend_test)
   floonoc_mesh_pkt_rec shared, a_first;
@@ -365,15 +367,16 @@ class floonoc_mesh_rung11_contend_test extends floonoc_mesh_pkt_rung_base;
     if (!$cast(b_head, pb.proto)) `uvm_fatal("RUNG", "cast")
     pa.gaps.push_back(0);
     pa.gaps.push_back(0);
-    pa.gaps.push_back(3);   // idle gap inside the lock holder, before its 3rd flit
+    pa.gaps.push_back(8);   // idle gap inside the lock holder, before its 3rd flit
     pa.gaps.push_back(0);
     wait (env.vsqr.vif.rst_n === 1'b1);
     repeat (3) @(posedge env.vsqr.vif.clk);
     fork
       start_pkt(pa);
       begin
-        // A's head is on the shared link: A holds the North lock now.
-        wait (shared_flits.items.size() > 0);
+        // A's flit 1 is on the shared link: A holds the North lock now, and
+        // the gap before its flit 2 has not started yet.
+        wait (shared_flits.items.size() > 1);
         start_pkt(pb);
       end
     join
@@ -381,7 +384,7 @@ class floonoc_mesh_rung11_contend_test extends floonoc_mesh_pkt_rung_base;
   virtual function void check_phase(uvm_phase phase);
     int unsigned w44[$] = '{4, 4};
     floonoc_packet_obs first, second;
-    realtime arrival;
+    realtime arrival, gap_open, gap_close;
     super.check_phase(phase);
     expect_hops(12);   // A: 4 flits x 2 hops, B: 4 flits x 1 hop
     expect_sb_packets(2, 2);
@@ -402,7 +405,27 @@ class floonoc_mesh_rung11_contend_test extends floonoc_mesh_pkt_rung_base;
       `uvm_error("RUNG", $sformatf("second packet's head (t=%0t) is not after the first packet's last flit (t=%0t) on the shared link",
                                    second.t_head, first.t_last))
     end
+    // B's head must arrive INSIDE A's idle gap: after A's flit 1 has crossed
+    // the shared link and before A's flit 2 (the first flit after the gap).
+    // The shared-link handshakes come in order, A's four flits first, so
+    // items[0..3] are A's and items[1] / items[2] are its flits 1 and 2.
+    if (shared_flits.items.size() < 3) begin
+      `uvm_fatal("RUNG", "fewer than 3 handshakes on the shared link: the gap window is not measurable")
+    end
+    if (shared_flits.items[1].src_id != first.head.src_id || shared_flits.items[2].src_id != first.head.src_id) begin
+      `uvm_fatal("RUNG", "shared link flits 1-2 are not A's: the gap window proof is void")
+    end
+    gap_open  = shared_flits.items[1].obs_time;
+    gap_close = shared_flits.items[2].obs_time;
     arrival = b_head.accept_time;
+    if (!(arrival > gap_open)) begin
+      `uvm_error("RUNG", $sformatf("B's head reached the router at t=%0t, before A's flit 1 crossed the shared link (t=%0t): not inside the gap",
+                                   arrival, gap_open))
+    end
+    if (!(arrival < gap_close)) begin
+      `uvm_error("RUNG", $sformatf("B's head reached the router at t=%0t, after A's flit 2 crossed the shared link (t=%0t): not inside the gap",
+                                   arrival, gap_close))
+    end
     if (!(arrival < first.t_last)) begin
       `uvm_error("RUNG", $sformatf("second packet was not contending: it reached the router at t=%0t, after the first packet's last flit (t=%0t)",
                                    arrival, first.t_last))
@@ -412,8 +435,8 @@ class floonoc_mesh_rung11_contend_test extends floonoc_mesh_pkt_rung_base;
       `uvm_error("RUNG", "the lock holder shows no wire idle inside its packet on the shared link: the gap was not held across")
     end
     if (first.gapped && arrival < first.t_last) begin
-      `uvm_info("RUNG", $sformatf("lock held across idle cycles: winner (src (%0d,%0d)) gapped, loser at the router t=%0t, winner's last flit t=%0t, loser's head crossed t=%0t",
-                first.head.src_id.x, first.head.src_id.y, arrival, first.t_last, second.t_head), UVM_LOW)
+      `uvm_info("RUNG", $sformatf("lock held across idle cycles: winner (src (%0d,%0d)) flit1 on link t=%0t, loser's head at the router t=%0t, winner's flit2 on link t=%0t, winner's last flit t=%0t, loser's head crossed t=%0t",
+                first.head.src_id.x, first.head.src_id.y, gap_open, arrival, gap_close, first.t_last, second.t_head), UVM_LOW)
     end
   endfunction
 endclass : floonoc_mesh_rung11_contend_test

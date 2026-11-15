@@ -14,11 +14,13 @@
 //   cp_stretched some two consecutive flits were handshaken more than 1.5
 //                clocks apart: idle OR backpressure (the old spacing rule)
 //
-// Ceiling, stated plainly: cp_len's five_up bin ([5:$]) is reachable only
-// with +max_pkt_len >= 5. Under the documented +max_pkt_len=4 it can never
-// fill, so cp_len and x_len_hops top out at 4 of 5 len bins (80%) and the
-// cross at 4/5 of its len row. That is a stimulus limit, not a hole to close
-// by deleting the bin: read those percentages against that ceiling.
+// Ceiling, stated plainly: cp_len has 4 bins (one, two, three_four, five_up).
+// The five_up bin ([5:$]) is reachable only with +max_pkt_len >= 5. Under the
+// documented +max_pkt_len=4 it can never fill, so cp_len tops out at 3 of 4
+// bins (75%), and x_len_hops at 3 of 4 len rows (the five_up row of the cross
+// stays empty; the cross is 75% of its bins at most). That is a stimulus
+// limit, not a hole to close by deleting the bin: read those percentages
+// against that ceiling.
 // Tool constraint (see floonoc_cov.sv): sample() arguments, no class members in coverpoints.
 // -----------------------------------------------------------------------------
 class floonoc_mesh_pkt_cov extends uvm_subscriber #(floonoc_packet_obs);

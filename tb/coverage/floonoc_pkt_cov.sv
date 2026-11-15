@@ -10,9 +10,13 @@
 //                 packet on this stream (wire-measured by the monitor)
 //   cp_stretched  two flits of the packet were handshaken more than 1.5 clocks
 //                 apart (idle valid OR sink backpressure: the wire cannot tell)
-// gapped implies stretched (an idle clock makes the handshake spacing >= 2
-// clocks), so the pair (gapped=1, stretched=0) is impossible and no cross is
-// declared for it. (gapped=0, stretched=1) is backpressure with no idle clock.
+// gapped implies stretched only when clk_period is set (an idle clock makes
+// the handshake spacing >= 2 clocks against a known clock period). With
+// clk_period = 0 the tracker learns the smallest spacing seen as its "clock",
+// and then an idle gap can look like one clock and make the pair
+// (gapped=1, stretched=0) possible. The envs always set clk_period, so the
+// cross is declared for the reported pairs only. (gapped=0, stretched=1) is
+// backpressure with no idle clock.
 // Arguments via `with function sample` (Verilator: no coverpoint may reference
 // an enclosing class member, see floonoc_cov.sv).
 // -----------------------------------------------------------------------------
