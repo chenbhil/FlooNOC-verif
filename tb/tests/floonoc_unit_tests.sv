@@ -13,6 +13,7 @@ class floonoc_unit_stim_catcher extends uvm_report_catcher;
   int unsigned n_idle;       // warning: checker compared nothing
   int unsigned n_pkt_closure; // PKT error "packet closure" (packet tracker)
   int unsigned n_pkt_contig;  // PKT error "packet contiguity"
+  bit          expect_pkt_errs; // a rung sets this when it PROVOKES PKT errors; otherwise they stay errors
 
   function new(string name = "floonoc_unit_stim_catcher");
     super.new(name);
@@ -37,7 +38,7 @@ class floonoc_unit_stim_catcher extends uvm_report_catcher;
         set_severity(UVM_INFO);
       end
     end
-    if (get_id() == "PKT" && get_severity() == UVM_ERROR) begin
+    if (get_id() == "PKT" && get_severity() == UVM_ERROR && expect_pkt_errs) begin
       if (has(get_message(), "packet closure"))         n_pkt_closure++;
       else if (has(get_message(), "packet contiguity")) n_pkt_contig++;
       else return THROW;
@@ -140,7 +141,7 @@ class floonoc_unit_item_wire_test extends floonoc_unit_test_base;
     f = a.as_flit();
     check(f.hdr.last === 1'b0, "as_flit writes last = 0");
     b.from_flit(f, 3, 1'b0, 1'b0);
-    check(b.last === 1'b0 && !b.same_flit(c) , "from_flit reads last = 0; same_flit sees the last difference");
+    check(b.last === 1'b0 && !b.same_flit(c), "from_flit reads last = 0; same_flit sees the last difference");
     check(contains(b.convert2string(), "[!L]"), "observed non-last flit is marked");
     a.pkt_len = 3; a.flit_idx = 0;
     check(contains(a.convert2string(), "[H]"), "head marker");
@@ -532,6 +533,7 @@ class floonoc_unit_packet_test extends floonoc_unit_test_base;
   floonoc_flit_item         got_out[$];
   int unsigned              exp_flits;   // flits the scenario sends
   int                       drop_idx = -1;
+  bit                       expect_pkt_errs;   // droplast rung only
   realtime                  period;
 
   function new(string name, uvm_component parent);
@@ -558,6 +560,7 @@ class floonoc_unit_packet_test extends floonoc_unit_test_base;
     trk_in  = floonoc_packet_tracker::type_id::create("trk_in", this);
     trk_out = floonoc_packet_tracker::type_id::create("trk_out", this);
     catcher = new("catcher");
+    catcher.expect_pkt_errs = expect_pkt_errs;
     uvm_report_cb::add(null, catcher);
   endfunction
 
@@ -652,6 +655,9 @@ class floonoc_unit_packet_loopback_test extends floonoc_unit_packet_test;
           $sformatf("trackers closed %0d / %0d packets, want 4", trk_in.n_packets, trk_out.n_packets));
     check(trk_in.n_multi == 3 && trk_out.n_multi == 3, "three multi-flit packets");
     check(trk_in.max_len == 3 && trk_out.max_len == 3, "max length 3");
+    check(trk_in.n_gapped == 0, $sformatf("no gap requested: no input packet is gapped (got %0d)", trk_in.n_gapped));
+    check(got_in[1].idle_before == 0 && got_in[2].idle_before == 0,
+          "body flits of the first packet have no idle cycle before them");
     check(lens_are(trk_in, want) || lens_are(trk_in, want2), "input packet lengths atomic: {3,1,3,2} or {3,1,2,3}");
     check(lens_are(trk_out, want) || lens_are(trk_out, want2), "output packet lengths atomic");
     check(got_in[0].last === 1'b0 && got_in[1].last === 1'b0 && got_in[2].last === 1'b1, "wire last: 0,0,1");
@@ -691,11 +697,17 @@ class floonoc_unit_packet_gap_test extends floonoc_unit_packet_test;
   virtual task verify();
     int unsigned want[$] = '{4, 2};
     check(lens_are(trk_in, want) && lens_are(trk_out, want), "packet lengths {4,2} on both sides");
-    check(got_in[2].accept_time - got_in[1].accept_time >= 4 * period,
-          $sformatf("flit 2 followed flit 1 after >= 3 idle cycles (dt=%0t, period=%0t)",
-                    got_in[2].accept_time - got_in[1].accept_time, period));
-    check(trk_in.n_gapped >= 1 && trk_out.n_gapped >= 1, "tracker marks the gapped packet");
-    check(got_in[5].accept_time - got_in[4].accept_time >= 2 * period, "gap_pct=100 gaps the body flit (>= 1 idle cycle)");
+    // wire-measured idle cycles (monitor's idle_before), not handshake spacing
+    check(got_in[1].idle_before == 0 && got_in[3].idle_before == 0,
+          "ungapped body flits of the first packet have 0 idle cycles on the input side");
+    check(got_in[2].idle_before == 3,
+          $sformatf("flit 2 follows exactly the requested 3 idle cycles on the input side (got %0d)", got_in[2].idle_before));
+    check(got_in[4].idle_before == 0, "head of the second packet follows back to back");
+    check(got_in[5].idle_before >= 1 && got_in[5].idle_before <= 3,
+          $sformatf("gap_pct=100 gaps the body flit by 1..3 idle cycles (got %0d)", got_in[5].idle_before));
+    check(got_out[2].idle_before >= 1, "the gap is visible on the output side too");
+    check(trk_in.n_gapped == 2 && trk_out.n_gapped >= 1,
+          $sformatf("both input packets gapped (in %0d, out %0d)", trk_in.n_gapped, trk_out.n_gapped));
     check(agt.stim_chk.n_checked == exp_flits && agt.stim_chk.n_bad == 0, "stim_chk: wire equals intent");
     check(catcher.n_mismatch == 0 && catcher.n_pkt_closure == 0 && catcher.n_pkt_contig == 0, "no error provoked");
   endtask
@@ -714,6 +726,7 @@ class floonoc_unit_packet_droplast_test extends floonoc_unit_packet_test;
     super.new(name, parent);
     exp_flits = 3;
     drop_idx  = 2;
+    expect_pkt_errs = 1;
   endfunction
 
   virtual task scenario();
@@ -774,3 +787,105 @@ class floonoc_unit_packet_interleave_test extends floonoc_unit_packet_test;
   endtask
 
 endclass : floonoc_unit_packet_interleave_test
+
+
+// Rung 13: lying body. A 3-flit packet whose body flits carry a different
+// dst_id than the head. The input monitor must see the head's own dst_id on
+// flit 0 and each override on its own flit; the stimulus checker (intent is
+// cloned after the driver applied the override) must stay clean. A driver
+// that ignores dst_override_en, or a sequence index off by one, fails.
+class floonoc_unit_packet_lie_test extends floonoc_unit_packet_test;
+
+  `uvm_component_utils(floonoc_unit_packet_lie_test)
+
+  xy_id_t head_dst, lie1, lie2;
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+    exp_flits = 3 + 2;
+  endfunction
+
+  virtual task scenario();
+    floonoc_packet_seq       a, b;
+    floonoc_router_flit_item p;
+    a = mk_pkt(3);
+    if (!$cast(p, a.proto)) `uvm_fatal("UNIT", "proto is not a router item")
+    p.dst_x = 2'd1; p.dst_y = 2'd2;
+    head_dst = '{x: 2'd1, y: 2'd2, port_id: 1'b0};
+    lie1     = '{x: 2'd3, y: 2'd0, port_id: 1'b0};
+    lie2     = '{x: 2'd0, y: 2'd3, port_id: 1'b0};
+    a.body_dst = '{lie1, lie2};
+    a.start(agt.sqr);
+    // reused proto: the override must NOT leak into the next packet
+    b = floonoc_packet_seq::type_id::create("b");
+    b.proto = a.proto;
+    b.len   = 2;
+    b.start(agt.sqr);
+  endtask
+
+  virtual task verify();
+    check(got_in[0].dst_id == head_dst, "head carries the head's dst_id");
+    check(got_in[1].dst_id == lie1, "body flit 1 carries body_dst[0]");
+    check(got_in[2].dst_id == lie2, "body flit 2 carries body_dst[1]");
+    check(got_in[3].dst_id == head_dst && got_in[4].dst_id == head_dst,
+          "a reused proto carries no stale override into the next packet");
+    check(agt.stim_chk.n_checked == exp_flits && agt.stim_chk.n_bad == 0, "stim_chk: wire equals intent");
+    check(trk_in.n_packets == 2 && trk_in.pkt_lens[0] == 3 && trk_in.pkt_lens[1] == 2, "packets {3,2}");
+    check(catcher.n_mismatch == 0 && catcher.n_pkt_closure == 0 && catcher.n_pkt_contig == 0, "no error provoked");
+  endtask
+
+endclass : floonoc_unit_packet_lie_test
+
+
+// Rung 14 (negative, zero time): the tracker's contiguity check is live.
+// Synthetic items straight into write(): a head with last = 0 and a following
+// flit with a different src_id raise exactly one PKT contiguity error
+// (caught and counted); a same-source packet raises none; reset() drops an
+// open packet so check_phase stays quiet.
+class floonoc_unit_packet_contig_test extends floonoc_unit_test_base;
+
+  `uvm_component_utils(floonoc_unit_packet_contig_test)
+
+  floonoc_packet_tracker    trk, trk2;
+  floonoc_unit_stim_catcher catcher;
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  virtual function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    trk     = floonoc_packet_tracker::type_id::create("trk", this);
+    trk2    = floonoc_packet_tracker::type_id::create("trk2", this);
+    catcher = new("catcher");
+    catcher.expect_pkt_errs = 1;
+    uvm_report_cb::add(null, catcher);
+  endfunction
+
+  function floonoc_flit_item mk(int unsigned sx, bit last);
+    floonoc_flit_item t = floonoc_flit_item::type_id::create("t");
+    t.src_id = '{x: x_bits_t'(sx), y: y_bits_t'(0), port_id: 1'b0};
+    t.last   = last;
+    return t;
+  endfunction
+
+  virtual task checks();
+    trk.write(mk(1, 0));
+    check(catcher.n_pkt_contig == 0 && trk.packet_open(), "same-source head opens a packet, no error");
+    trk.write(mk(2, 1));   // different src_id inside the packet
+    check(catcher.n_pkt_contig == 1, $sformatf("exactly one contiguity error (got %0d)", catcher.n_pkt_contig));
+    check(trk.n_packets == 1 && !trk.packet_open(), "the packet still closes");
+    trk.write(mk(1, 0)); trk.write(mk(1, 1));
+    check(catcher.n_pkt_contig == 1 && trk.n_packets == 2, "a same-source packet adds no error");
+    trk2.write(mk(1, 0));
+    check(trk2.packet_open(), "open packet");
+    trk2.reset();
+    check(!trk2.packet_open(), "reset() clears the open packet (check_phase stays quiet)");
+  endtask
+
+  virtual function void check_phase(uvm_phase phase);
+    super.check_phase(phase);
+    check(catcher.n_pkt_closure == 0, "no closure error (trk2 was reset, trk closed)");
+  endfunction
+
+endclass : floonoc_unit_packet_contig_test
