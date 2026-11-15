@@ -25,6 +25,10 @@
 //                               wire dst_id AFTER prepare() (a bench subclass's
 //                               prepare() rebuilds dst_id from its own fields,
 //                               so the override cannot live in dst_id itself)
+//   idle_before                 observation only: clock cycles the port had valid
+//                               low between the previous handshake on this
+//                               stream (input or output side) and this one;
+//                               set by floonoc_port_monitor, never printed.
 // All of these are plain (non-rand) fields so randomization of the existing
 // rand fields is unchanged.
 //
@@ -49,6 +53,7 @@ class floonoc_flit_item extends uvm_sequence_item;
   int unsigned   flit_idx;
   int unsigned   pkt_len = 1;
   int unsigned   pre_gap;
+  int unsigned   idle_before;   // observed: clocks with valid low since the previous handshake
   bit            dst_override_en;
   xy_id_t        dst_override;
 
@@ -92,6 +97,7 @@ class floonoc_flit_item extends uvm_sequence_item;
     flit_idx      = rhs_.flit_idx;
     pkt_len       = rhs_.pkt_len;
     pre_gap       = rhs_.pre_gap;
+    idle_before   = rhs_.idle_before;
     dst_override_en = rhs_.dst_override_en;
     dst_override  = rhs_.dst_override;
     in_port       = rhs_.in_port;

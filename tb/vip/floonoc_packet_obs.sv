@@ -3,9 +3,10 @@
 //   head     the first flit of the packet as observed (a base item)
 //   len      flits in the packet
 //   t_head   handshake time of the first flit, t_last of the last one
-//   gapped   some two consecutive flits were handshaken more than one clock
-//            apart (idle valid cycles OR backpressure: the wire alone cannot
-//            tell them apart)
+//   gapped   valid was low for at least one clock between two flits of the
+//            packet on this stream (wire-measured, monitor's idle_before)
+//   stretched some two consecutive flits were handshaken more than one clock
+//            apart (idle OR backpressure; clk_period based)
 // -----------------------------------------------------------------------------
 class floonoc_packet_obs extends uvm_object;
 
@@ -16,6 +17,7 @@ class floonoc_packet_obs extends uvm_object;
   realtime          t_head;
   realtime          t_last;
   bit               gapped;
+  bit               stretched;
 
   function new(string name = "floonoc_packet_obs");
     super.new(name);
@@ -32,6 +34,7 @@ class floonoc_packet_obs extends uvm_object;
     t_head = rhs_.t_head;
     t_last = rhs_.t_last;
     gapped = rhs_.gapped;
+    stretched = rhs_.stretched;
   endfunction
 
   virtual function string convert2string();

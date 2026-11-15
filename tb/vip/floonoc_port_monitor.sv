@@ -29,6 +29,10 @@ class floonoc_port_monitor extends uvm_monitor;
 
   protected bit in_bp;
   protected bit out_bp;
+  // clocks with valid low since the previous handshake on each side; stamped
+  // on the published item as idle_before (X/Z valid counts as low)
+  protected int unsigned in_idle;
+  protected int unsigned out_idle;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -51,10 +55,11 @@ class floonoc_port_monitor extends uvm_monitor;
     end
   endfunction
 
-  // same_flit() only covers src_id/dst_id/payload. Everything else on the
-  // wire (rob_req, rob_idx, collective_mask, atop, axi_ch,
+  // same_flit() only covers src_id/dst_id/payload/last. Everything else on
+  // the wire (rob_req, rob_idx, collective_mask, atop, axi_ch,
   // collective_op, any reserved bits) must be exactly what as_flit() drives
-  // (0), and `last` is whatever from_flit() just read, so it round-trips. 4-state compare so an X/Z bit is caught too.
+  // (0), and `last` is whatever from_flit() just read, so it round-trips.
+  // 4-state compare so an X/Z bit is caught too.
   protected function void check_flit_fields(flit_t f, floonoc_flit_item item, string side);
     if (f !== item.as_flit()) begin
       `uvm_error("MON_HDR", $sformatf(
@@ -69,6 +74,8 @@ class floonoc_port_monitor extends uvm_monitor;
     wait (vif.rst_n === 1'b1);
     forever begin
       @(posedge vif.clk);
+      if (vif.valid_in !== 1'b1) in_idle++;
+      if (vif.valid_out !== 1'b1) out_idle++;
       if (vif.valid_in === 1'b1 && vif.ready_in !== 1'b1) in_bp = 1'b1;
       if (vif.valid_in === 1'b1 && vif.ready_in === 1'b1) begin
         f = vif.data_in;
@@ -81,6 +88,8 @@ class floonoc_port_monitor extends uvm_monitor;
         item = floonoc_flit_item::type_id::create($sformatf("mon_in_p%0d", port_idx));
         item.from_flit(f, port_idx, /*is_output*/ 1'b0, in_bp, port_name);
         item.accept_time = $realtime;
+        item.idle_before = in_idle;
+        in_idle = 0;
         check_flit_fields(f, item, "input");
         in_bp = 1'b0;
         `uvm_info("MON", {"in : ", item.convert2string()}, UVM_HIGH)
@@ -91,6 +100,8 @@ class floonoc_port_monitor extends uvm_monitor;
         item = floonoc_flit_item::type_id::create($sformatf("mon_out_p%0d", port_idx));
         item.from_flit(vif.data_out, port_idx, /*is_output*/ 1'b1, out_bp, port_name);
         item.obs_time = $realtime;
+        item.idle_before = out_idle;
+        out_idle = 0;
         check_flit_fields(vif.data_out, item, "output");
         out_bp = 1'b0;
         `uvm_info("MON", {"out: ", item.convert2string()}, UVM_HIGH)
