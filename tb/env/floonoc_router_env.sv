@@ -61,6 +61,8 @@ class floonoc_router_env extends uvm_env;
       pk[1][0] += trk_out[p].n_packets; pk[1][1] += trk_out[p].n_multi;
       pk[1][2] += trk_out[p].n_gapped;  pk[1][3] += trk_out[p].n_stretched;
     end
+    // single-flit runs keep their pre-packet log (same rule as the scoreboard's report line)
+    if (pk[0][1] == 0 && pk[1][1] == 0) return;
     `uvm_info("PKT", $sformatf(
       "in-side  packets=%0d multi=%0d gapped=%0d stretched=%0d",
       pk[0][0], pk[0][1], pk[0][2], pk[0][3]), UVM_LOW)
