@@ -56,7 +56,7 @@ name check (a POSIX regex) failed for every component: one
 
 Now the kit's regex and command-line C helpers are compiled in
 (`tb/dpi/uvm_dpi_nohdl.cc`, added by `scripts/run_verilator.sh`, with
-`--vpi` for `vpi_get_vlog_info`), and the runs end with 0 UVM warnings.
+`--vpi` for `vpi_get_vlog_info`), and the smoke, passive and trace runs end with 0 UVM warnings. The other runs print warnings, listed in KI-12.
 Two deliberate gaps remain:
 
 - **HDL backdoor off** (`+define+UVM_HDL_NO_DPI`): the kit's `uvm_hdl.c`
@@ -254,8 +254,7 @@ requests an output while its owner is mid-packet) needs multi-flit contention.
 Default smoke traffic is single-flit, so the cover is never hit and `make cov`
 reads assertion coverage 3/4 (75%) in a default run.
 
-The cover is checked, not passive: ladder rungs 8, 9 and 11 (multi-flit, gap,
-contention) fail if its hit counter is 0. Breaking the counter makes all three
+The cover is checked, not passive: the named tests `floonoc_rung8_gap_lock_test`, `floonoc_rung9_contend_test` and `floonoc_rung11_backpressure_test` (ladder positions 9, 10 and 12, because the smoke test occupies position 7) fail if its hit counter is 0. Breaking the counter makes all three
 fail. Under `+max_pkt_len=4 +pkt_gap_pct=20` (seed 1, with `+verilator+rand+reset+2`) it is hit 9 times, and the mixed run reads 4/4. The 3/4 headline is
 therefore a property of the default run, not a hole to close by deleting the cover.
 
@@ -277,7 +276,7 @@ depend on depth.
 ## KI-15: cp_len five_up bin is unreachable at +max_pkt_len=4 (coverage ceiling)
 
 **Status:** stimulus limit. The packet-length bin `five_up` ([5:$]) of `cp_len`
-and the matching row of the `x_len_hops` cross can only be hit with
+and the matching row of the crosses (`x_len_hops` in the mesh, `x_len_out` in the router) can only be hit with
 `+max_pkt_len >= 5`. Under the documented `+max_pkt_len=4` the coverpoint tops out
 at 3 of 4 bins (75%), and the cross at 3 of 4 rows. Read the mixed-traffic
 percentages against that ceiling. The bin is kept on purpose: deleting it would

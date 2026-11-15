@@ -96,7 +96,7 @@ session as the single-router results above, Verilator 5.052.
 | Compile (mesh UVM bench) | **PASS** (~45 s wall) | `logs/build_mesh.log` |
 | Simulation | **PASS** — 30 flits accepted, 30 delivered, 30 matched, 0 mismatches, 0 pending, `UVM_ERROR: 0`, `UVM_FATAL: 0`, `*** TEST PASSED ***` at `@ 620000` (printed sim time), re-measured 2026-11-01 on the shared-VIP mesh | `logs/run_mesh.log` |
 | Coverage — functional (covergroup) | **88.9%** (32/36 bins). `flit_cg` 85.7% (24/28, 30 real samples): all four coverpoints 100%, and `x_src_dst` 12/16 = 75%, at its structural ceiling (the 4 unhit bins are exactly the `src == dst` diagonal, which `c_legal_route` makes unreachable). `link_cg` 100% (8/8 links, 40 observed hops) | `make cov-mesh` § FUNCTIONAL, `logs/coverage_summary_mesh.log` |
-| Coverage — assertion (SVA cover) | **75.0% (3/4)** — `C_IN_HANDSHAKE`, `C_OUT_HANDSHAKE`, `C_OUT_BACKPRESSURE` hit; **`C_IN_BACKPRESSURE` reads 0**, and that is a measured property of the configuration, not a stimulus accident — see the note below | `make cov-mesh` § ASSERTION |
+| Coverage, assertion (SVA cover) | **75.0% (3/4)** (SP2, before the fifth cover): `C_IN_HANDSHAKE`, `C_OUT_HANDSHAKE`, `C_OUT_BACKPRESSURE` hit; **`C_IN_BACKPRESSURE` reads 0**, and that is a measured property of the configuration, not a stimulus accident. See the note below | `make cov-mesh` § ASSERTION |
 | Coverage — code (DUT line) | **48.9%** (44/90 points, DUT closure only; re-measured 2026-11-01, was 47.8% = 43/90 before SP2) | `make cov-mesh` § CODE, `logs/coverage_report_mesh/` |
 | Per-hop XY path check (RM8) | **PASS**: 40 link hops checked, 40 predicted by Σ `exp_hops()`, 0 path violations. Also verified with `+define+ASSERTS_OFF` (DUT's `XYDirectionNotAllowed` compiled out: 0 refs in generated C++): still 40 hops checked, and NM4 still caught | `logs/run_mesh.log` (`hops checked=` line) |
 | Negative self-tests (NM1–NM6) | **PASS**: payload corruption, wrong-router expectation, held backpressure a perturbed XY-model hop direction (NM4, `path violation`), a hotspot source started one cycle late (NM5, `simultaneity violated: source R1 ...`), and router 0's first flit encoded with dst x/y swapped on the wire (NM6, `stimulus mismatch at port 0`, with the scoreboard still reporting `mismatched=0`) each produced the required controlled failure with the expected diagnostic | `make run-negative-mesh`, `logs/run_floonoc_mesh_neg_*.log` |
@@ -110,10 +110,10 @@ SP2 table below has the current NM1–NM6 numbers at 2x2 and 5x5.
 
 | Size | Flits (A + B + C + random) | Result | Link hops (= Σ exp_hops) | link_cg | Functional (all covergroups) | Assertion | DUT line |
 |---|---|---|---|---|---|---|---|
-| 2x2 | 8 + 4 + 3 + 15 = 30 | 30/30/30 | 40 | 8/8 | 88.9% | 75% (3/4) | 47.8% |
-| 3x3 | 24 + 4 + 3 + 60 = 91 | 91/91/91 | 161 | 24/24 | 69.0% (89/129) | 75% (3/4) | 48.9% |
-| 4x4 | 48 + 4 + 3 + 60 = 115 | 115/115/115 | 248 | 48/48 | 52.9% (182/344) | 75% (3/4) | 48.9% |
-| 5x5 | 80 + 4 + 3 + 60 = 147 | 147/147/147 | 324 | 80/80 | 35.0% (268/765) | 75% (3/4) | 48.9% |
+| 2x2 | 8 + 4 + 3 + 15 = 30 | 30/30/30 | 40 | 8/8 | 88.9% | 75% (3/4) (SP2, before the fifth cover) | 47.8% |
+| 3x3 | 24 + 4 + 3 + 60 = 91 | 91/91/91 | 161 | 24/24 | 69.0% (89/129) | 75% (3/4) (SP2, before the fifth cover) | 48.9% |
+| 4x4 | 48 + 4 + 3 + 60 = 115 | 115/115/115 | 248 | 48/48 | 52.9% (182/344) | 75% (3/4) (SP2, before the fifth cover) | 48.9% |
+| 5x5 | 80 + 4 + 3 + 60 = 147 | 147/147/147 | 324 | 80/80 | 35.0% (268/765) | 75% (3/4) (SP2, before the fifth cover) | 48.9% |
 
 Functional coverage falls with size because the `x_src_dst` cross grows as
 N²: 625 bins at 5x5 against 147 flits. It is a stimulus-volume number, not a
@@ -149,7 +149,7 @@ measured in this session; none is copied from an expectation.
 | Passive smoke (`ep_0` passive, wire stub on router 0) | 6/6/6 matched | 48/48/48 matched | `make run-passive-mesh`, `logs/run_floonoc_mesh_passive_test_5x5.log` |
 | Mesh ladder (`make ladder-mesh`) | **8/8 rungs PASS**, then NM1–NM6 **6/6 caught** | **8/8 rungs PASS**, then NM1–NM6 **6/6 caught** | 5x5: `logs/run_floonoc_mesh_*_5x5.log`; 2x2: `logs/run_floonoc_mesh_rung*_test.log` |
 | Router side, rebuilt after the mesh work (2x2) | unit ladder **8/8**, router ladder **7/7** + N1–N4 **4/4 caught**, trace gate **IDENTICAL (10 lines)** | not run | `make ladder-unit`, `make ladder-router`, `scripts/trace_gate.sh check` |
-| Functional / assertion / line coverage (`make cov-mesh`, smoke) | **88.9%** (32/36), `flit_cg` 85.7%, assertion **75% (3/4)**, DUT line **48.9% (44/90)** | not re-measured for SP2 | `logs/coverage_summary_mesh.log` |
+| Functional / assertion / line coverage (`make cov-mesh`, smoke) | **88.9%** (32/36), `flit_cg` 85.7%, assertion **75% (3/4)** (SP2, before the fifth cover), DUT line **48.9% (44/90)** | not re-measured for SP2 | `logs/coverage_summary_mesh.log` |
 
 **Latency moved with the new random stream (T3).** 2x2 smoke `[LAT]`:
 1 hop avg 4.4 (was 4.3), 2 hops avg 7.0 (was 6.1). `flit_cg` and `link_cg`
@@ -206,7 +206,7 @@ is no longer vacuous.
 per-input stall coverage was 75%. T's shared Eject output FIFO absorbs two
 flits during the hold. K = In + Out + 1 = 5 gives four-way stall in every run.
 
-### Why mesh assertion coverage is 75% and should stay that way
+### Why mesh assertion coverage is 3/5 (60%) in default smoke and should stay that way
 
 (This section is about the **smoke** test. The hotspot `+hs_fill` runs make
 the assertion live and read 100%; see above.)
@@ -295,8 +295,7 @@ Rung 11 (mesh, shared link contention) proves that the second packet's head is a
 | A's last flit crosses | 235000 |
 | B's head crosses the shared link | 245000 |
 
-B's head lands between A's flit 1 and flit 2, so it really waits behind A's lock. The rung also checks
-`C_BLOCKED_BY_OPEN_PACKET` (8 hits at both sizes).
+B's head lands between A's flit 1 and flit 2, so it really waits behind A's lock. `scripts/run_ladder.sh` checks the `C_BLOCKED_BY_OPEN_PACKET` hit count for this rung (8 hits at both sizes, at input FIFO depth 2), not the rung itself.
 
 ### Mixed traffic (`+max_pkt_len=4 +pkt_gap_pct=20`)
 
@@ -328,8 +327,8 @@ Hotspot ring + fill, mixed (`make run-mesh [MESH_X=5 MESH_Y=5] TEST=floonoc_mesh
 
 | Size | Flits / packets (multi) | Matched | Hops | `[LAT]` per packet (head accept to last delivery) | Lock-cover hits |
 |---|---|---|---|---|---|
-| 2x2 | 18 / 9 (8) | 18/18 | 18 = XY | 1 hop: n=9, min 7, avg 42.7, max 53 | `C_BLOCKED` 5 |
-| 5x5 | 104 / 49 (36) | 104/104 | 208 = XY | 2 hops: n=49, min 28, avg 75.4, max 128 | `C_BLOCKED` 332 |
+| 2x2 | 18 / 9 (8) | 18/18 | 18 = XY | 1 hop: n=9, min 7, avg 43.7, max 53 | `C_BLOCKED` 5 |
+| 5x5 | 104 / 49 (36) | 104/104 | 208 = XY | 2 hops: n=49, min 28, avg 76.2, max 128 | `C_BLOCKED` 332 |
 
 The hotspot `[LAT]` is now per packet. With single-flit traffic it is the old per-flit number (see the
 default hotspot row above).
@@ -351,13 +350,14 @@ The mesh cov targets do not run the simulation: they report the coverage file of
 
 Notes on the table:
 
-- The router `C_LOCK_STALL` count is from the coverage file (`DA` line 90 of `floonoc_router_sva.sv`): 0 in the default
+- The router `C_LOCK_STALL` count is from the coverage file (the coverage record for `floonoc_router_sva.sv` line 90): 0 in the default
   run, 9 in the mixed seed 1 run. The router tests `floonoc_rung8_gap_lock_test`, `floonoc_rung9_contend_test` and `floonoc_rung11_backpressure_test` fail if it is 0 (see verification_plan).
 - The mesh assertion headline dropped from the old 3/4 to 3/5 because `C_BLOCKED_BY_OPEN_PACKET` is now a fifth cover.
   Both headline numbers have `C_IN_BACKPRESSURE` at 0 by design (see the mesh assertion section above).
   The default 2x2 run hits `C_IN_HANDSHAKE`, `C_OUT_HANDSHAKE` and `C_OUT_BACKPRESSURE` only.
 - The 2x2 `C_BLOCKED_BY_OPEN_PACKET` hits in the mixed smoke are 1 (seed 1), 0 (seed 2) and 1 (seed 3). Serial traffic rarely holds an input long enough. The directed rung 11 and the hotspot give the
   real witnesses (8 hits at both sizes in rung 11).
+- Measured on the 5x5 default hotspot ring + fill run (`logs/coverage_mesh_5x5_floonoc_mesh_hotspot_test.dat`): the assertion covers read 4/5 (80%). The one at 0 is `C_BLOCKED_BY_OPEN_PACKET`, the lock cover.
 - The 5x5 mixed smoke runs were not put through `make cov-mesh`; the 5x5 mixed numbers are the run-log numbers above.
 - `pkt_cg` and the functional totals are not comparable with each other: `make cov` pools every covergroup.
 

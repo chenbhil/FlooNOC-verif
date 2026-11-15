@@ -30,7 +30,7 @@ flit) are the default; multi-flit packets are opt-in (`+max_pkt_len`).
 
 **Basis:** `LockRouting` locks the selected route "until the `last` flag is received" (`floo_route_select.sv`,
 source comment, lines 17-19). The route lock and the output arbiter therefore couple consecutive flits of one
-packet, and the checks in verification_plan.md (multi-flit section) prove that they do so as intended.
+packet, and the checks in verification_plan.md (multi-flit section) exercise this.
 
 **Body flits are routed by the lock, not by their own `dst_id`.** The benches use a directed "lying body" test per
 level (unit 13, router `floonoc_rung10_lying_body_test`, mesh rung 12) to show this, since normal traffic cannot

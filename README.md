@@ -195,7 +195,7 @@ build/ logs/ waves/   generated (gitignored)
   aggregated in `coverage.dat` (KI-3).
 - Pass/fail is enforced by `scripts/run_verilator.sh` grepping the UVM
   report summary (KI-4) — use the script, not the raw binary, in CI.
-- Smoke scope only: single-flit packets, 1 VC, no illegal-destination
+- Default smoke scope: single-flit packets only (multi-flit is opt-in via `+max_pkt_len`), 1 VC, no illegal-destination
   testing (unspecified upstream), no AXI chimneys.
 
 ## License

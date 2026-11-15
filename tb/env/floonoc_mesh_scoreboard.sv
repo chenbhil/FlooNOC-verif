@@ -266,7 +266,7 @@ class floonoc_mesh_scoreboard extends uvm_scoreboard;
         // silently, which is what it exists to disprove: fatal.
         if (!id_in_mesh(t.dst_id) || router_of(t.dst_id) == router_of(eff)) begin
           `uvm_fatal("SB_NEG", $sformatf(
-            "ignore_lock_idx hit body flit #%0d whose own dst_id names the head's router (or none): NM7 would be vacuous: %s",
+            "ignore_lock_idx hit body flit #%0d whose own dst_id names the head's router (or none): NM8 would be vacuous: %s",
             n_body_accepted, t.convert2string()))
         end
         meff = t.dst_id;

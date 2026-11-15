@@ -36,7 +36,7 @@ vacuous.
 | N3 | Permanent output backpressure (`ready_pct = 0` on all outputs) | config_db, `env.port_*.drv` | forward-progress watchdogs (sequence + drain budgets) | `forward progress stopped` | **passing** (caught) |
 | N4 | Eject port's first flit (directed row 0, Eject→(2,1)=East) encoded with `dst_x`/`dst_y` swapped → (1,2)=North, while the driver's `sent_ap` publishes the intent | `corrupt_encode_idx` (config_db, `env.port_eject.drv`) | stimulus checker in the Eject port agent (intent vs wire); the monitor-fed scoreboard reports `mismatched=0` | `stimulus mismatch at port 4` (and `matched=N mismatched=0 pending=0`) | **passing** (caught) |
 | N5 | Last flit of a packet dropped on the wire (`last = 0` on the Nth driven flit, `floonoc_neg_droplast_test`) | `drop_last_idx` (VIP driver, `ep`) | stimulus checker (intent vs wire) and the output-side packet tracker's closure check | `stimulus mismatch at port 4`, `packet closure`, `never delivered` | **passing** (caught) |
-| N6 | Scoreboard ignores the route lock for body flits: the Nth accepted body flit is modeled at its own `dst_id` (`floonoc_neg_locklie_test`) | `ignore_lock_idx` (config_db, `env.sb`) | R1 routing check at the output (head-of-packet rule) | `unexpected flit` / `never delivered` | **passing** (caught) |
+| N6 | Scoreboard ignores the route lock for body flits: the Nth accepted body flit is modeled at its own `dst_id` (`floonoc_neg_locklie_test`) | `ignore_lock_idx` (config_db, `env.sb`) | Scoreboard expectation queue at the output (`unexpected flit`), plus the end-of-test pending check (`never delivered`); the head-of-packet routing check only looks at heads, so it does not fire here | `unexpected flit` / `never delivered` | **passing** (caught) |
 
 **N4 proves a hole that existed, and where it is closed now.** Until 2026-09,
 the single-router scoreboard took its expectations from the input monitor's
@@ -100,7 +100,7 @@ exact `exp_matched`, so a run that silently sends fewer flits fails.
 | 9 | `floonoc_rung8_gap_lock_test` | 6-flit packet with an 8-cycle gap, longer than both FIFOs, plus a West single flit to the same output: the lock holds across idle cycles and the competitor waits |
 | 10 | `floonoc_rung9_contend_test` | West and Eject send 4-flit packets to East in the same cycle: no interleave on East; the C_LOCK_STALL cover is checked |
 | 11 | `floonoc_rung10_lying_body_test` | head routes Eject to East, body flits name West, North and others: every flit leaves at the head's output (route lock) |
-| 12 | `floonoc_rung11_backpressure_test` | rung 8's packet with the sink ready 30% of cycles: 16 mid-packet stall cycles on East, lock held through them |
+| 12 | `floonoc_rung11_backpressure_test` | rung 8's packet with the sink ready 30% of cycles. The test asserts more than 0 mid-packet stall cycles on East (16 were measured at the default seed), and the packet stays whole through them |
 
 ## Coverage implemented
 
@@ -262,7 +262,7 @@ catches it, the scoreboard does not".
 | NM5 | One hotspot source's start delayed by one clock edge (stimulus path, not the DUT) | `late_src_idx` (field of `floonoc_mesh_neg_simul_test`) | RM10 simultaneity self-check | `simultaneity violated: source R<n>` | **passing** (caught at 2x2..5x5, e.g. `source R1's first flit hand-shook at t=95000, 1 cycle(s) after the earliest source (t=85000)`) |
 | NM6 | Router 0's first flit driven with dst x/y swapped while `sent_ap` publishes the intent (needs MeshX and MeshY >= 2; the test fatals otherwise) | `corrupt_encode_idx` (config_db, `env.ep_0.drv`) | per-agent stimulus checker (intent vs wire); the scoreboard stays blind | stimulus mismatch at port 0 + `matched=N mismatched=0` | **passing** (caught) |
 | NM7 | Last flit of a packet dropped on one link (`floonoc_mesh_neg_droplast_test`, plus a second packet from another router that stays blocked behind the open lock) | `drop_last_idx` (driver) | stimulus checker; per-link packet closure | `packet closure`, `stimulus mismatch at port 0`, `never delivered` | **passing** (caught at 2x2 and 5x5) |
-| NM8 | Scoreboard ignores the route lock for body flits (`floonoc_mesh_neg_locklie_test`) | `ignore_lock_idx` (config_db, `env.sb`) | RM1/RM8 at the output | `unexpected flit` / `never delivered` | **passing** (caught at 2x2 and 5x5) |
+| NM8 | Scoreboard ignores the route lock for body flits (`floonoc_mesh_neg_locklie_test`) | `ignore_lock_idx` (config_db, `env.sb`) | Scoreboard FIFO compare at the output (integrity/order), plus the end-of-test pending check | `integrity/order mismatch` / `never delivered` | **passing** (caught at 2x2 and 5x5) |
 
 Run with `make run-negative-mesh`, which inverts the pass criteria: a
 negative test that reports **no** `UVM_ERROR`, or that misses the expected
@@ -292,10 +292,10 @@ tests, and the ladder ends with `make run-negative-mesh` (NM1-NM8).
 | 7 | `floonoc_mesh_smoke_test` | full smoke sequence (RM1-RM8) |
 | 8 | `floonoc_mesh_hotspot_test +hs_mode=ring +hs_fill` | hotspot ring with Eject backpressure (RM10) |
 | 9 | `floonoc_mesh_rung9_pkt2_test` | 2-flit packet, one hop: the packet is contiguous on the link and at Eject |
-| 10 | `floonoc_mesh_rung10_pkt4_gap_test` | 4-flit packet, two hops, with an idle gap inside it: the gap is visible on each link (wire `gapped`) and the lock holds across it |
+| 10 | `floonoc_mesh_rung10_pkt4_gap_test` | 4-flit packet, two hops, with an idle gap inside it: the gap is visible on each link (wire `gapped`) and the packet stays whole across it |
 | 11 | `floonoc_mesh_rung11_contend_test` | two 4-flit packets from R(0,0) and R(1,0) share the North link of R(1,0). A's flit 1 has crossed, then A has an 8-cycle gap before flit 2; B's head is accepted inside that gap and waits behind A's lock. Checked: no interleave on the shared link, B's head accepted after A's flit 1 and before A's flit 2, B's head crosses after A's last flit, A's packet gapped. `C_BLOCKED_BY_OPEN_PACKET` must be hit (run_ladder.sh) |
 | 12 | `floonoc_mesh_rung12_lying_body_test` | 4-flit packet over two hops whose body flits name other destinations: every hop follows the head's route (per-hop eff destination) |
-| 13 | `floonoc_mesh_rung13_bp_mid_pkt_test` | 4-flit packet with the Eject sink held for 6 cycles mid-packet: the packet stays whole and the lock holds through the stall |
+| 13 | `floonoc_mesh_rung13_bp_mid_pkt_test` | 4-flit packet with the Eject sink held for 6 cycles mid-packet: the packet stays whole across the stall (no competitor, so this does not test the arbiter lock) |
 
 **Passive smoke** (`make run-passive-mesh`, rung 6). Shaped like the system
 bench of spec Section 9: `env.ep_0` is `UVM_PASSIVE` (monitor only), and
@@ -318,7 +318,7 @@ named by their test (`floonoc_rung*`), the ladder position is in the table above
 |---|---|
 | Route lock: body flits follow the head's route, not their own `dst_id` | router `floonoc_rung10_lying_body_test`, router N6, mesh rung 12, mesh NM8, unit rung 13 |
 | Output atomicity: an output carries one packet at a time, no interleave | router `floonoc_rung9_contend_test`, mesh rung 11, tracker contiguity (unit rung 14; router and mesh trackers) |
-| Lock across idle cycles and backpressure | router `floonoc_rung8_gap_lock_test` and `floonoc_rung11_backpressure_test`, mesh rungs 10, 11 and 13; wire `gapped` and `stretched` counters |
+| Lock across idle cycles and backpressure | router `floonoc_rung8_gap_lock_test` and `floonoc_rung11_backpressure_test`; mesh rung 11 (the one with a competitor), mesh rungs 10 and 13 only show that the packet survives a gap or a stall; wire `gapped` and `stretched` counters |
 | Packet integrity: every packet ends with `last`, nothing dropped or left open | unit rung 11 (negative), router N5, mesh NM7 (closure at check_phase) |
 | Multi-flit random traffic | router mixed smoke (`+max_pkt_len=4 +pkt_gap_pct=20`, seeds 1..3); mesh mixed smoke and hotspot at 2x2 and 5x5 |
 
@@ -328,6 +328,8 @@ Honest limits, found in two review rounds:
   effective destination from that link's wire state, so a body flit re-routed by its own `dst_id` still
   looks like a legal hop. What catches it is the Eject "unexpected flit" check, the hop-count completeness
   check and the lying-body tests (unit rung 13, router `floonoc_rung10_lying_body_test`, mesh rung 12).
+- **Only mesh rung 11 holds a lock against a competitor.** Mesh rungs 10 and 13 send a single packet, so they show
+  that the packet survives an idle gap or a sink stall. They do not show the arbiter lock; rung 11 does.
 - **The two-flit tests prove open and close only.** Router `floonoc_rung7_two_flit_test` and mesh rung 9
   show that a packet opens and closes the lock once. They do not show that the lock holds under contention;
   the contention and gap tests do that.
