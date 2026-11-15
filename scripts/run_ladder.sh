@@ -38,7 +38,11 @@ case "$ladder" in
       floonoc_unit_xy_model_test \
       floonoc_unit_port_vif_test \
       floonoc_unit_loopback_test \
-      floonoc_unit_loopback_corrupt_test
+      floonoc_unit_loopback_corrupt_test \
+      floonoc_unit_packet_loopback_test \
+      floonoc_unit_packet_gap_test \
+      floonoc_unit_packet_droplast_test \
+      floonoc_unit_packet_interleave_test
     ;;
   router)
     ./scripts/run_verilator.sh build fst

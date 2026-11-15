@@ -11,6 +11,8 @@ class floonoc_unit_stim_catcher extends uvm_report_catcher;
   int unsigned n_mismatch;   // "stimulus mismatch ..."
   int unsigned n_left;       // "stimulus left unmatched ..."
   int unsigned n_idle;       // warning: checker compared nothing
+  int unsigned n_pkt_closure; // PKT error "packet closure" (packet tracker)
+  int unsigned n_pkt_contig;  // PKT error "packet contiguity"
 
   function new(string name = "floonoc_unit_stim_catcher");
     super.new(name);
@@ -34,6 +36,12 @@ class floonoc_unit_stim_catcher extends uvm_report_catcher;
         n_idle++;
         set_severity(UVM_INFO);
       end
+    end
+    if (get_id() == "PKT" && get_severity() == UVM_ERROR) begin
+      if (has(get_message(), "packet closure"))         n_pkt_closure++;
+      else if (has(get_message(), "packet contiguity")) n_pkt_contig++;
+      else return THROW;
+      set_severity(UVM_INFO);
     end
     return THROW;
   endfunction
@@ -123,6 +131,27 @@ class floonoc_unit_item_wire_test extends floonoc_unit_test_base;
     d.from_flit(f, 2, /*is_output*/ 1'b1, /*bp*/ 1'b0, "R7");
     check(d.port_name == "R7", "from_flit stores the port label");
     check(contains(d.convert2string(), "out=2(R7)"), "convert2string prints the port label");
+    // multi-flit fields: last is a wire field, the bookkeeping is not
+    check(a.last === 1'b1 && a.pkt_len == 1 && a.flit_idx == 0 && a.pkt_id == 0 && a.pre_gap == 0,
+          "defaults: last=1, single-flit packet, no gap");
+    check(!contains(a.convert2string(), "[") && !contains(c.convert2string(), "["),
+          "convert2string of a single-flit packet prints no packet marker");
+    a.last = 1'b0;
+    f = a.as_flit();
+    check(f.hdr.last === 1'b0, "as_flit writes last = 0");
+    b.from_flit(f, 3, 1'b0, 1'b0);
+    check(b.last === 1'b0 && !b.same_flit(c) , "from_flit reads last = 0; same_flit sees the last difference");
+    check(contains(b.convert2string(), "[!L]"), "observed non-last flit is marked");
+    a.pkt_len = 3; a.flit_idx = 0;
+    check(contains(a.convert2string(), "[H]"), "head marker");
+    a.flit_idx = 1;
+    check(contains(a.convert2string(), "[B]"), "body marker");
+    a.flit_idx = 2; a.last = 1'b1;
+    check(contains(a.convert2string(), "[L]"), "last marker");
+    // bookkeeping is not part of identity
+    c.src_id = a.src_id; c.dst_id = a.dst_id; c.payload = a.payload; c.last = 1'b1;
+    a.pkt_id = 9; a.pre_gap = 4;
+    check(a.same_flit(c), "same_flit ignores pkt_id/flit_idx/pkt_len/pre_gap");
   endtask
 
 endclass : floonoc_unit_item_wire_test
@@ -148,20 +177,28 @@ class floonoc_unit_item_copy_test extends floonoc_unit_test_base;
     a.payload = payload_t'(64'h1111_2222_3333_4444);
     a.in_port = 3; a.out_port = 1; a.is_output_obs = 1; a.backpressured = 1;
     a.accept_time = 120; a.obs_time = 170; a.port_name = "R7";
+    a.last = 1'b0; a.pkt_id = 7; a.flit_idx = 2; a.pkt_len = 5; a.pre_gap = 3;
+    a.dst_override_en = 1'b1; a.dst_override = '{x: 2'd1, y: 2'd1, port_id: 1'b0};
     $cast(ac, a.clone());
     check(ac.same_flit(a), "base clone keeps identity");
     check(ac.in_port == 3 && ac.out_port == 1 && ac.is_output_obs && ac.backpressured,
           "base clone keeps observation fields");
     check(ac.accept_time == 120 && ac.obs_time == 170, "base clone keeps timestamps");
     check(ac.port_name == "R7", "base clone keeps the observed port's label");
+    check(ac.last === 1'b0 && ac.pkt_id == 7 && ac.flit_idx == 2 && ac.pkt_len == 5 && ac.pre_gap == 3,
+          "base clone keeps last and the packet bookkeeping");
+    check(ac.dst_override_en && ac.dst_override == a.dst_override, "base clone keeps the dst override");
     r = floonoc_router_flit_item::type_id::create("r");
     r.src_port = 2; r.dst_x = 2'd1; r.dst_y = 2'd3; r.payload = payload_t'(64'h55);
     r.fill_wire();
+    r.last = 1'b0; r.pkt_id = 4; r.flit_idx = 1; r.pkt_len = 2; r.pre_gap = 2;
     o = r.clone();
     check($cast(rc, o), "clone of a router item is a router item");
     if (rc != null) begin
       check(rc.src_port == 2 && rc.dst_x == 2'd1 && rc.dst_y == 2'd3, "router clone keeps its own fields");
       check(rc.same_flit(r) && rc.in_port == 2, "router clone keeps base fields");
+      check(rc.last === 1'b0 && rc.pkt_id == 4 && rc.flit_idx == 1 && rc.pkt_len == 2 && rc.pre_gap == 2,
+            "router clone keeps last and the packet bookkeeping");
     end
     check(r.same_flit(rc), "same_flit across clone");
     begin
@@ -472,3 +509,268 @@ class floonoc_unit_loopback_corrupt_test extends floonoc_unit_loopback_test;
   endfunction
 
 endclass : floonoc_unit_loopback_corrupt_test
+
+
+// -----------------------------------------------------------------------------
+// Rungs 9-12: packets on the loopback port. One base class, four scenarios.
+// Two packet trackers (input side, output side of the loopback) watch the
+// same agent; the stimulus checker compares intent with the wire.
+// -----------------------------------------------------------------------------
+class floonoc_unit_packet_test extends floonoc_unit_test_base;
+
+  `uvm_component_utils(floonoc_unit_packet_test)
+
+  localparam int unsigned Port = 4;   // Eject
+
+  uvm_analysis_imp_lb_in  #(floonoc_flit_item, floonoc_unit_packet_test) in_imp;
+  uvm_analysis_imp_lb_out #(floonoc_flit_item, floonoc_unit_packet_test) out_imp;
+
+  floonoc_port_agent        agt;
+  floonoc_packet_tracker    trk_in, trk_out;
+  floonoc_unit_stim_catcher catcher;
+  floonoc_flit_item         got_in[$];
+  floonoc_flit_item         got_out[$];
+  int unsigned              exp_flits;   // flits the scenario sends
+  int                       drop_idx = -1;
+  realtime                  period;
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+    in_imp  = new("in_imp", this);
+    out_imp = new("out_imp", this);
+  endfunction
+
+  function void write_lb_in(floonoc_flit_item t);
+    got_in.push_back(t);
+  endfunction
+
+  function void write_lb_out(floonoc_flit_item t);
+    got_out.push_back(t);
+  endfunction
+
+  virtual function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    uvm_config_db#(int unsigned)::set(this, "lb_agt", "port_idx", Port);
+    uvm_config_db#(uvm_active_passive_enum)::set(this, "lb_agt", "is_active", UVM_ACTIVE);
+    uvm_config_db#(xy_id_t)::set(this, "lb_agt.mon", "exp_src_id", port_tag(Port));
+    if (drop_idx >= 0) uvm_config_db#(int)::set(this, "lb_agt.drv", "drop_last_idx", drop_idx);
+    agt     = floonoc_port_agent::type_id::create("lb_agt", this);
+    trk_in  = floonoc_packet_tracker::type_id::create("trk_in", this);
+    trk_out = floonoc_packet_tracker::type_id::create("trk_out", this);
+    catcher = new("catcher");
+    uvm_report_cb::add(null, catcher);
+  endfunction
+
+  virtual function void connect_phase(uvm_phase phase);
+    super.connect_phase(phase);
+    agt.mon.in_ap.connect(in_imp);
+    agt.mon.out_ap.connect(out_imp);
+    agt.mon.in_ap.connect(trk_in.analysis_export);
+    agt.mon.out_ap.connect(trk_out.analysis_export);
+  endfunction
+
+  function floonoc_router_flit_item mk_proto();
+    floonoc_router_flit_item r = floonoc_router_flit_item::type_id::create("proto");
+    if (!r.randomize() with { src_port == Port; dst_x != dst_y; }) `uvm_fatal("UNIT", "randomize failed")
+    return r;
+  endfunction
+
+  function floonoc_packet_seq mk_pkt(int unsigned len, bit no_lock = 0);
+    floonoc_packet_seq ps = floonoc_packet_seq::type_id::create("ps");
+    ps.proto   = mk_proto();
+    ps.len     = len;
+    ps.no_lock = no_lock;
+    return ps;
+  endfunction
+
+  function bit lens_are(floonoc_packet_tracker t, int unsigned want[$]);
+    if (t.pkt_lens.size() != want.size()) return 0;
+    foreach (want[i]) if (t.pkt_lens[i] != want[i]) return 0;
+    return 1;
+  endfunction
+
+  // Scenario hooks.
+  virtual task scenario();
+  endtask
+  virtual task verify();
+  endtask
+
+  virtual task checks();
+    // one clock period, measured on the loopback clock
+    realtime t0;
+    @(posedge agt.drv.vif.clk);
+    t0 = $realtime;
+    @(posedge agt.drv.vif.clk);
+    period = $realtime - t0;
+    trk_in.clk_period  = period;
+    trk_out.clk_period = period;
+    scenario();
+    repeat (600) begin
+      if (got_out.size() >= exp_flits) break;
+      #10;
+    end
+    #50;
+    check(got_in.size() == exp_flits && got_out.size() == exp_flits,
+          $sformatf("monitor saw %0d in / %0d out handshakes, want %0d", got_in.size(), got_out.size(), exp_flits));
+    verify();
+  endtask
+
+endclass : floonoc_unit_packet_test
+
+
+// Rung 9: packets through the packet sequence: a 3-flit packet, a 1-flit
+// packet through the same sequence, and two concurrent locked packets that
+// must not interleave. Trackers on both sides count them.
+class floonoc_unit_packet_loopback_test extends floonoc_unit_packet_test;
+
+  `uvm_component_utils(floonoc_unit_packet_loopback_test)
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+    exp_flits = 3 + 1 + 3 + 2;
+  endfunction
+
+  virtual task scenario();
+    floonoc_packet_seq a, b, c, d;
+    a = mk_pkt(3);
+    a.start(agt.sqr);
+    c = mk_pkt(1);
+    c.start(agt.sqr);
+    // two locked packets from two sequences on one sequencer
+    b = mk_pkt(3);
+    d = mk_pkt(2);
+    fork
+      b.start(agt.sqr);
+      d.start(agt.sqr);
+    join
+  endtask
+
+  virtual task verify();
+    int unsigned want[$] = '{3, 1, 3, 2};
+    int unsigned want2[$] = '{3, 1, 2, 3};
+    check(trk_in.n_packets == 4 && trk_out.n_packets == 4,
+          $sformatf("trackers closed %0d / %0d packets, want 4", trk_in.n_packets, trk_out.n_packets));
+    check(trk_in.n_multi == 3 && trk_out.n_multi == 3, "three multi-flit packets");
+    check(trk_in.max_len == 3 && trk_out.max_len == 3, "max length 3");
+    check(lens_are(trk_in, want) || lens_are(trk_in, want2), "input packet lengths atomic: {3,1,3,2} or {3,1,2,3}");
+    check(lens_are(trk_out, want) || lens_are(trk_out, want2), "output packet lengths atomic");
+    check(got_in[0].last === 1'b0 && got_in[1].last === 1'b0 && got_in[2].last === 1'b1, "wire last: 0,0,1");
+    check(got_in[3].last === 1'b1, "single-flit packet has last = 1");
+    check(got_in[0].dst_id == got_in[1].dst_id && got_in[1].dst_id == got_in[2].dst_id,
+          "body flits repeat the head's dst_id");
+    check(agt.stim_chk.n_checked == exp_flits && agt.stim_chk.n_bad == 0, "stim_chk: wire equals intent");
+    check(catcher.n_mismatch == 0 && catcher.n_pkt_closure == 0 && catcher.n_pkt_contig == 0, "no error provoked");
+    foreach (got_out[i]) check(got_out[i].same_flit(got_in[i]), $sformatf("loopback flit %0d equals the input", i));
+  endtask
+
+endclass : floonoc_unit_packet_loopback_test
+
+
+// Rung 10: an explicit idle gap inside a packet: the driver holds valid low
+// for pre_gap cycles before flit 2, and the tracker marks the packet gapped.
+class floonoc_unit_packet_gap_test extends floonoc_unit_packet_test;
+
+  `uvm_component_utils(floonoc_unit_packet_gap_test)
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+    exp_flits = 4 + 2;
+  endfunction
+
+  virtual task scenario();
+    floonoc_packet_seq a, b;
+    a = mk_pkt(4);
+    a.gaps = '{0, 0, 3, 0};
+    a.start(agt.sqr);
+    // second packet: random gaps from gap_pct (only bounds are asserted)
+    b = mk_pkt(2);
+    b.gap_pct = 100;
+    b.start(agt.sqr);
+  endtask
+
+  virtual task verify();
+    int unsigned want[$] = '{4, 2};
+    check(lens_are(trk_in, want) && lens_are(trk_out, want), "packet lengths {4,2} on both sides");
+    check(got_in[2].accept_time - got_in[1].accept_time >= 4 * period,
+          $sformatf("flit 2 followed flit 1 after >= 3 idle cycles (dt=%0t, period=%0t)",
+                    got_in[2].accept_time - got_in[1].accept_time, period));
+    check(trk_in.n_gapped >= 1 && trk_out.n_gapped >= 1, "tracker marks the gapped packet");
+    check(got_in[5].accept_time - got_in[4].accept_time >= 2 * period, "gap_pct=100 gaps the body flit (>= 1 idle cycle)");
+    check(agt.stim_chk.n_checked == exp_flits && agt.stim_chk.n_bad == 0, "stim_chk: wire equals intent");
+    check(catcher.n_mismatch == 0 && catcher.n_pkt_closure == 0 && catcher.n_pkt_contig == 0, "no error provoked");
+  endtask
+
+endclass : floonoc_unit_packet_gap_test
+
+
+// Rung 11 (negative): the driver drops hdr.last on the third flit of a 3-flit
+// packet. The stimulus checker reports a mismatch and both trackers report
+// an unclosed packet; the rung catches and counts them.
+class floonoc_unit_packet_droplast_test extends floonoc_unit_packet_test;
+
+  `uvm_component_utils(floonoc_unit_packet_droplast_test)
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+    exp_flits = 3;
+    drop_idx  = 2;
+  endfunction
+
+  virtual task scenario();
+    floonoc_packet_seq a = mk_pkt(3);
+    a.start(agt.sqr);
+  endtask
+
+  virtual task verify();
+    check(got_in[2].last === 1'b0, "the wire carried last = 0 on the final flit");
+    check(trk_in.n_packets == 0 && trk_in.packet_open() && trk_out.packet_open(), "both trackers hold an open packet");
+    check(agt.stim_chk.n_bad == 1, $sformatf("stim_chk found exactly one mismatch (got %0d)", agt.stim_chk.n_bad));
+  endtask
+
+  // Provoked errors land in the checkers' own check_phase, which runs before
+  // this test's (children first), so the catcher counts are final here.
+  virtual function void check_phase(uvm_phase phase);
+    super.check_phase(phase);
+    check(catcher.n_mismatch == 1, "one stimulus mismatch reported (and caught)");
+    check(catcher.n_pkt_closure == 2, $sformatf("two packet-closure errors reported (and caught), got %0d", catcher.n_pkt_closure));
+    check(catcher.n_pkt_contig == 0, "no contiguity error");
+  endfunction
+
+endclass : floonoc_unit_packet_droplast_test
+
+
+// Rung 12 (negative): the same two packets as rung 9 but both sequences skip
+// the lock. The sequencer interleaves their flits; the tracker sees lengths
+// that are neither {3,2} nor {2,3}, so the lock demonstrably matters.
+class floonoc_unit_packet_interleave_test extends floonoc_unit_packet_test;
+
+  `uvm_component_utils(floonoc_unit_packet_interleave_test)
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+    exp_flits = 3 + 2;
+  endfunction
+
+  virtual task scenario();
+    floonoc_packet_seq a, b;
+    a = mk_pkt(3, /*no_lock*/ 1);
+    b = mk_pkt(2, /*no_lock*/ 1);
+    fork
+      a.start(agt.sqr);
+      b.start(agt.sqr);
+    join
+  endtask
+
+  virtual task verify();
+    int unsigned ok1[$] = '{3, 2};
+    int unsigned ok2[$] = '{2, 3};
+    int unsigned total;
+    foreach (trk_out.pkt_lens[i]) total += trk_out.pkt_lens[i];
+    check(total == 5, "tracker accounts for all five flits");
+    check(!lens_are(trk_out, ok1) && !lens_are(trk_out, ok2),
+          $sformatf("interleaving visible to the tracker: lengths are not {3,2}/{2,3} (got %0d packets)", trk_out.n_packets));
+    check(!lens_are(trk_in, ok1) && !lens_are(trk_in, ok2), "same on the input side");
+    check(agt.stim_chk.n_bad == 0, "stimulus itself is intact (every flit matches its intent)");
+  endtask
+
+endclass : floonoc_unit_packet_interleave_test

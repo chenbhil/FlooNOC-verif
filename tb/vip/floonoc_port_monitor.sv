@@ -52,9 +52,9 @@ class floonoc_port_monitor extends uvm_monitor;
   endfunction
 
   // same_flit() only covers src_id/dst_id/payload. Everything else on the
-  // wire (rob_req, rob_idx, collective_mask, last, atop, axi_ch,
+  // wire (rob_req, rob_idx, collective_mask, atop, axi_ch,
   // collective_op, any reserved bits) must be exactly what as_flit() drives
-  // (last = 1, the rest 0). 4-state compare so an X/Z bit is caught too.
+  // (0), and `last` is whatever from_flit() just read, so it round-trips. 4-state compare so an X/Z bit is caught too.
   protected function void check_flit_fields(flit_t f, floonoc_flit_item item, string side);
     if (f !== item.as_flit()) begin
       `uvm_error("MON_HDR", $sformatf(

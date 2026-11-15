@@ -5,7 +5,12 @@
 //
 // Config (config_db, from the agent): "port_vif", "port_idx"; optional
 // "ready_pct" (int, % of cycles ready_out is high; 0 = never) and
-// "corrupt_encode_idx" (N4/NM6 fault injection only).
+// "corrupt_encode_idx" and "drop_last_idx" (fault injection only).
+//
+// An item with pre_gap > 0 is held back that many clock edges with valid low
+// before it is presented (idle cycle inside or between packets). pre_gap == 0
+// takes exactly the code path of a single-flit-only bench: no extra edge, no
+// extra delta.
 //
 // sent_ap publishes a CLONE of the sequence's item once the DUT accepted it
 // (an "accepted" event, never merely "requested"). Its consumer is this
@@ -26,6 +31,9 @@ class floonoc_port_driver extends uvm_driver #(floonoc_flit_item);
   // Fault injection ONLY: drive this driver's Nth flit (0-based) with dst x
   // and y swapped on the wire while sent_ap publishes the true intent.
   int corrupt_encode_idx = -1;
+  // Fault injection ONLY: drive this driver's Nth flit (0-based) with hdr.last
+  // forced to 0 on the wire while sent_ap publishes the true intent.
+  int drop_last_idx = -1;
   protected int unsigned n_driven;
 
   uvm_analysis_port #(floonoc_flit_item) sent_ap;
@@ -49,6 +57,7 @@ class floonoc_port_driver extends uvm_driver #(floonoc_flit_item);
       ready_pct = unsigned'(rp);
     end
     void'(uvm_config_db#(int)::get(this, "", "corrupt_encode_idx", corrupt_encode_idx));
+    void'(uvm_config_db#(int)::get(this, "", "drop_last_idx", drop_last_idx));
   endfunction
 
   // Output-side ready for this cycle. SP2's mesh driver overrides this to add
@@ -83,6 +92,7 @@ class floonoc_port_driver extends uvm_driver #(floonoc_flit_item);
         "driver for port %0d was handed an item for port %0d (sequence started on the wrong sequencer): %s",
         port_idx, item.in_port, item.convert2string()))
     end
+    if (item.dst_override_en) item.dst_id = item.dst_override;   // lying body, after prepare()
     f = item.as_flit();
     if (int'(n_driven) == corrupt_encode_idx) begin
       f.hdr.dst_id.x = x_bits_t'(item.dst_id.y);
@@ -90,7 +100,13 @@ class floonoc_port_driver extends uvm_driver #(floonoc_flit_item);
       `uvm_info("DRV_NEG", $sformatf("injected x/y-swapped encode on driven flit #%0d (intent %s)",
                 n_driven, item.convert2string()), UVM_LOW)
     end
+    if (int'(n_driven) == drop_last_idx) begin
+      f.hdr.last = 1'b0;
+      `uvm_info("DRV_NEG", $sformatf("dropped hdr.last on driven flit #%0d (intent %s)",
+                n_driven, item.convert2string()), UVM_LOW)
+    end
     n_driven++;
+    if (item.pre_gap > 0) repeat (item.pre_gap) @(posedge vif.clk);
     vif.valid_in <= 1'b1;
     vif.data_in  <= f;
     do begin

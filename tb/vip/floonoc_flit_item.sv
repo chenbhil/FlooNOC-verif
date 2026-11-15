@@ -12,7 +12,21 @@
 //                               monitor ("" = use dir_name(); the mesh sets
 //                               "R<r>" because its port index is a router)
 //
-// Every flit is a single-flit packet (hdr.last = 1; docs/assumptions.md A2).
+//   last                        wire field hdr.last (default 1: a single-flit
+//                               packet). A packet is a run of flits ending with
+//                               the first one that has last = 1.
+//
+// Sequence-side bookkeeping, NEVER on the wire and NOT compared by same_flit():
+//   pkt_id / flit_idx / pkt_len this flit's packet, position, packet length
+//                               (defaults 0 / 0 / 1; set by floonoc_packet_seq)
+//   pre_gap                     idle clock cycles the driver waits, valid low,
+//                               before presenting this flit (default 0)
+//   dst_override_en/dst_override  lying-body stimulus: the driver replaces the
+//                               wire dst_id AFTER prepare() (a bench subclass's
+//                               prepare() rebuilds dst_id from its own fields,
+//                               so the override cannot live in dst_id itself)
+// All of these are plain (non-rand) fields so randomization of the existing
+// rand fields is unchanged.
 //
 // Identity is same_flit(), NOT uvm_object::compare(): UVM's default comparer
 // checks that both objects have the same type, so comparing a bench subclass
@@ -29,6 +43,14 @@ class floonoc_flit_item extends uvm_sequence_item;
   xy_id_t        src_id;
   xy_id_t        dst_id;
   rand payload_t payload;
+  bit            last = 1'b1;   // wire: hdr.last
+
+  int unsigned   pkt_id;
+  int unsigned   flit_idx;
+  int unsigned   pkt_len = 1;
+  int unsigned   pre_gap;
+  bit            dst_override_en;
+  xy_id_t        dst_override;
 
   int unsigned in_port;
   int unsigned out_port;
@@ -52,7 +74,8 @@ class floonoc_flit_item extends uvm_sequence_item;
   endfunction
 
   function bit same_flit(floonoc_flit_item rhs);
-    return rhs != null && src_id == rhs.src_id && dst_id == rhs.dst_id && payload == rhs.payload;
+    return rhs != null && src_id == rhs.src_id && dst_id == rhs.dst_id && payload == rhs.payload &&
+           last == rhs.last;
   endfunction
 
   virtual function void do_copy(uvm_object rhs);
@@ -64,6 +87,13 @@ class floonoc_flit_item extends uvm_sequence_item;
     src_id        = rhs_.src_id;
     dst_id        = rhs_.dst_id;
     payload       = rhs_.payload;
+    last          = rhs_.last;
+    pkt_id        = rhs_.pkt_id;
+    flit_idx      = rhs_.flit_idx;
+    pkt_len       = rhs_.pkt_len;
+    pre_gap       = rhs_.pre_gap;
+    dst_override_en = rhs_.dst_override_en;
+    dst_override  = rhs_.dst_override;
     in_port       = rhs_.in_port;
     out_port      = rhs_.out_port;
     is_output_obs = rhs_.is_output_obs;
@@ -84,7 +114,7 @@ class floonoc_flit_item extends uvm_sequence_item;
     f            = '0;
     f.hdr.src_id = src_id;
     f.hdr.dst_id = dst_id;
-    f.hdr.last   = 1'b1;
+    f.hdr.last   = last;
     f.payload    = payload;
     return f;
   endfunction
@@ -95,11 +125,21 @@ class floonoc_flit_item extends uvm_sequence_item;
     src_id        = f.hdr.src_id;
     dst_id        = f.hdr.dst_id;
     payload       = f.payload;
+    last          = f.hdr.last;
     backpressured = bp;
     is_output_obs = is_output;
     port_name     = name;
     if (is_output) out_port = port;
     else           in_port  = port;
+  endfunction
+
+  // " [H]"/" [B]"/" [L]" for a sequence-side item of a multi-flit packet; for
+  // an observed item (no position known) only " [!L]" when last = 0. Empty for
+  // every single-flit packet, so default-run logs are unchanged. Subclasses
+  // that override convert2string() may append it.
+  function string pkt_marker();
+    if (pkt_len > 1) return (flit_idx == 0) ? " [H]" : (last ? " [L]" : " [B]");
+    return last ? "" : " [!L]";
   endfunction
 
   protected function string port_label(int unsigned p);
@@ -112,9 +152,9 @@ class floonoc_flit_item extends uvm_sequence_item;
     string side;
     if (is_output_obs) side = $sformatf("out=%0d(%s)", out_port, port_label(out_port));
     else               side = $sformatf("in=%0d(%s)", in_port, port_label(in_port));
-    return $sformatf("%s src_id=(%0d,%0d,%0d) dst=(%0d,%0d) payload=0x%016h%s",
+    return $sformatf("%s src_id=(%0d,%0d,%0d) dst=(%0d,%0d) payload=0x%016h%s%s",
                      side, src_id.x, src_id.y, src_id.port_id, dst_id.x, dst_id.y,
-                     payload, backpressured ? string'(" [bp]") : string'(""));
+                     payload, backpressured ? string'(" [bp]") : string'(""), pkt_marker());
   endfunction
 
 endclass : floonoc_flit_item
