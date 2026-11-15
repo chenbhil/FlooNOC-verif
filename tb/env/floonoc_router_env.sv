@@ -15,6 +15,12 @@ class floonoc_router_env extends uvm_env;
   floonoc_port_agent        port [NumPorts];
   floonoc_scoreboard        sb;
   floonoc_cov               cov;
+  // Packet trackers: one per port stream, input side (what each input
+  // receives) and output side (what each output delivers; atomicity of an
+  // output across a packet shows here). Output-side packets feed pkt_cov.
+  floonoc_packet_tracker    trk_in  [NumPorts];
+  floonoc_packet_tracker    trk_out [NumPorts];
+  floonoc_pkt_cov           pkt_cov;
   floonoc_router_vsequencer vsqr;
 
   function new(string name, uvm_component parent);
@@ -35,6 +41,13 @@ class floonoc_router_env extends uvm_env;
     end
     sb   = floonoc_scoreboard::type_id::create("sb", this);
     cov  = floonoc_cov::type_id::create("cov", this);
+    pkt_cov = floonoc_pkt_cov::type_id::create("pkt_cov", this);
+    for (int unsigned p = 0; p < NumPorts; p++) begin
+      trk_in[p]  = floonoc_packet_tracker::type_id::create($sformatf("trk_in_%0d", p), this);
+      trk_out[p] = floonoc_packet_tracker::type_id::create($sformatf("trk_out_%0d", p), this);
+      trk_in[p].clk_period  = 10ns;   // tb_top clock; makes `gapped` deterministic
+      trk_out[p].clk_period = 10ns;
+    end
     vsqr = floonoc_router_vsequencer::type_id::create("vsqr", this);
   endfunction
 
@@ -44,6 +57,9 @@ class floonoc_router_env extends uvm_env;
       port[p].mon.in_ap.connect(sb.in_imp);
       port[p].mon.out_ap.connect(sb.out_imp);
       port[p].mon.out_ap.connect(cov.analysis_export);
+      port[p].mon.in_ap.connect(trk_in[p].analysis_export);
+      port[p].mon.out_ap.connect(trk_out[p].analysis_export);
+      trk_out[p].pkt_ap.connect(pkt_cov.analysis_export);
       vsqr.sqr[p] = port[p].sqr;
     end
   endfunction

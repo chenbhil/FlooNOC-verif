@@ -46,6 +46,18 @@ module tb_top;
   // Flat copies for the protocol SVA (read-only).
   logic [NumPorts-1:0] sva_valid_in, sva_ready_in, sva_valid_out, sva_ready_out;
 
+  // Output-arbiter view for the lock-stall cover (read-only hierarchical refs).
+  logic [NumPorts-1:0][NumPorts-1:0] sva_arb_valid, sva_arb_ready;
+  logic [NumPorts-1:0]               sva_arb_out_valid, sva_arb_out_ready, sva_arb_out_last;
+
+  for (genvar p = 0; p < NumPorts; p++) begin : gen_arb_view
+    assign sva_arb_valid[p]     = i_dut.merged_valid[p][0];
+    assign sva_arb_ready[p]     = i_dut.merged_ready[p][0];
+    assign sva_arb_out_valid[p] = i_dut.out_valid[p][0];
+    assign sva_arb_out_ready[p] = i_dut.out_ready[p][0];
+    assign sva_arb_out_last[p]  = i_dut.out_data[p][0].hdr.last;
+  end
+
   for (genvar p = 0; p < NumPorts; p++) begin : gen_port
     assign dut_valid_in[p][0]  = pif[p].valid_in;
     assign dut_data_in[p][0]   = pif[p].data_in;
@@ -151,7 +163,12 @@ module tb_top;
     .valid_in  ( sva_valid_in ),
     .ready_in  ( sva_ready_in ),
     .valid_out ( sva_valid_out ),
-    .ready_out ( sva_ready_out )
+    .ready_out ( sva_ready_out ),
+    .arb_valid ( sva_arb_valid ),
+    .arb_ready ( sva_arb_ready ),
+    .arb_out_valid ( sva_arb_out_valid ),
+    .arb_out_ready ( sva_arb_out_ready ),
+    .arb_out_last  ( sva_arb_out_last )
   );
 
   // ---------------------------------------------------------------------------

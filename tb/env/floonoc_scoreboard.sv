@@ -9,6 +9,15 @@
 //                    delivered in acceptance order (per-pair FIFO expectation;
 //                    see docs/assumptions.md A4 — no cross-pair order assumed)
 //
+// Multi-flit packets: the flit stays the unit of expectation, but WHERE it is
+// expected comes from its packet's head. Per input port the scoreboard keeps
+// an open-packet state derived from the wire only (the previous accepted flit
+// on that input had last = 0): the head's destination fixes the expected
+// output for the whole packet (the DUT routes body flits by the route lock,
+// never by their own dst_id). The expected output is stored with each queued
+// flit (out_port of the stored clone, which is otherwise unused on an
+// input-side item; same_flit ignores it).
+//
 // Fed from the port MONITORS: write_in gets every input handshake (keyed on
 // the physical input port, item.in_port), write_out every output handshake
 // (source port recovered from hdr.src_id via tag_port()).
@@ -36,6 +45,7 @@ class floonoc_scoreboard extends uvm_scoreboard;
   // Set via uvm_config_db by the floonoc_neg_* tests.
   int corrupt_payload_idx = -1;  // corrupt the Nth accepted flit's expected payload
   int corrupt_route_idx   = -1;  // model the Nth accepted flit at the wrong output
+  int ignore_lock_idx     = -1;  // model the Nth accepted BODY flit by its own dst_id (0-based)
 
   // Trace gate (floonoc_trace_test only): one [TRACE] line per matched flit,
   // in a format that does not depend on the item class, so the trace before
@@ -45,6 +55,14 @@ class floonoc_scoreboard extends uvm_scoreboard;
   // time of the output handshake as the monitor reports it (same clock edge,
   // same time unit), or the diff will flag a testbench timing change.
   bit trace_en = 1'b0;
+
+  // Open-packet state per input port (wire-derived) and packet counters.
+  protected bit          open_v   [NumPorts];
+  protected int unsigned open_eo  [NumPorts];
+  protected int unsigned open_len [NumPorts];
+  protected int unsigned n_body;      // BODY flits accepted so far (ignore_lock_idx)
+  int unsigned           n_packets;   // packets closed on the input side
+  int unsigned           n_multi;     // ... of which longer than one flit
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -56,6 +74,7 @@ class floonoc_scoreboard extends uvm_scoreboard;
     super.build_phase(phase);
     void'(uvm_config_db#(int)::get(this, "", "corrupt_payload_idx", corrupt_payload_idx));
     void'(uvm_config_db#(int)::get(this, "", "corrupt_route_idx", corrupt_route_idx));
+    void'(uvm_config_db#(int)::get(this, "", "ignore_lock_idx", ignore_lock_idx));
     void'(uvm_config_db#(bit)::get(this, "", "trace_en", trace_en));
   endfunction
 
@@ -72,7 +91,27 @@ class floonoc_scoreboard extends uvm_scoreboard;
     if (!$cast(t, orig.clone())) begin
       `uvm_fatal("SB", "floonoc_scoreboard::write_in: $cast of clone() failed")
     end
-    eo = 32'(exp_out_port(t.dst_id));
+    if (!open_v[t.in_port]) begin
+      eo = 32'(exp_out_port(t.dst_id));   // head: routed by its own dst_id
+    end else begin
+      eo = open_eo[t.in_port];            // body: follows its head's route
+      if (int'(n_body) == ignore_lock_idx) begin
+        eo = 32'(exp_out_port(t.dst_id));
+        `uvm_info("SB_NEG", $sformatf("modelled body flit #%0d by its own dst_id, ignoring the route lock", n_body), UVM_LOW)
+      end
+      n_body++;
+    end
+    // open-packet bookkeeping uses the TRUE head route, before any injection
+    if (!open_v[t.in_port]) begin
+      open_eo[t.in_port]  = eo;
+      open_len[t.in_port] = 0;
+    end
+    open_len[t.in_port]++;
+    open_v[t.in_port] = !t.last;
+    if (t.last) begin
+      n_packets++;
+      if (open_len[t.in_port] > 1) n_multi++;
+    end
     if (int'(n_accepted) == corrupt_payload_idx) begin
       t.payload = t.payload ^ payload_t'(1);
       `uvm_info("SB_NEG", $sformatf("injected payload corruption on accepted flit #%0d", n_accepted), UVM_LOW)
@@ -82,6 +121,7 @@ class floonoc_scoreboard extends uvm_scoreboard;
       `uvm_info("SB_NEG", $sformatf("injected wrong-output expectation on accepted flit #%0d", n_accepted), UVM_LOW)
     end
     n_accepted++;
+    t.out_port = eo;
     expected[t.in_port][eo].push_back(t);
   endfunction
 
@@ -89,7 +129,6 @@ class floonoc_scoreboard extends uvm_scoreboard;
   virtual function void write_out(floonoc_flit_item t);
     floonoc_flit_item exp;
     int unsigned src = tag_port(t.src_id);
-    int unsigned eo  = 32'(exp_out_port(t.dst_id));
     n_delivered++;
 
     // R5: unexpected source or spurious flit
@@ -109,12 +148,15 @@ class floonoc_scoreboard extends uvm_scoreboard;
     // R6: per-pair ordering — the oldest pending flit must be this one
     exp = expected[src][t.out_port].pop_front();
 
-    // R1: routing — double-check against the observed flit's own header
-    if (eo != t.out_port) begin
+    // R1: routing — against the expectation stored with the flit (its packet
+    // head's output), NOT the observed flit's own dst_id: a body flit's dst_id
+    // is never used for routing. The queue is already keyed by the observed
+    // output, so this holds by construction; kept as a guard.
+    if (exp.out_port != t.out_port) begin
       n_mismatched++;
       `uvm_error("SB", $sformatf(
         "routing violation: flit for (%0d,%0d) seen at port %0d(%s), expected %0d(%s)",
-        t.dst_id.x, t.dst_id.y, t.out_port, dir_name(t.out_port), eo, dir_name(eo)))
+        t.dst_id.x, t.dst_id.y, t.out_port, dir_name(t.out_port), exp.out_port, dir_name(exp.out_port)))
       return;
     end
 
@@ -163,8 +205,9 @@ class floonoc_scoreboard extends uvm_scoreboard;
   virtual function void report_phase(uvm_phase phase);
     super.report_phase(phase);
     `uvm_info("SB", $sformatf(
-      "accepted=%0d delivered=%0d matched=%0d mismatched=%0d pending=%0d",
-      n_accepted, n_delivered, n_matched, n_mismatched, pending_count()), UVM_LOW)
+      "accepted=%0d delivered=%0d matched=%0d mismatched=%0d pending=%0d%s",
+      n_accepted, n_delivered, n_matched, n_mismatched, pending_count(),
+      (n_multi > 0) ? $sformatf(" packets=%0d multi=%0d", n_packets, n_multi) : ""), UVM_LOW)
   endfunction
 
 endclass : floonoc_scoreboard

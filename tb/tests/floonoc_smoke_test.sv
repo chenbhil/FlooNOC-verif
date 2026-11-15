@@ -19,6 +19,14 @@ class floonoc_smoke_test extends uvm_test;
   // -1 = any non-zero number (smoke).
   int exp_matched = -1;
 
+  // Multi-flit packets (opt-in, default off): +max_pkt_len=N draws each
+  // packet's length from 1..N, +pkt_gap_pct=P is the per-body-flit chance of
+  // an idle gap. Read once here, handed to the sequence. exp_matched counts
+  // FLITS (the scoreboard's unit); run_stimulus derives it from seq.n_sent.
+  int exp_packets = -1;
+  int unsigned max_pkt_len = 1;
+  int unsigned pkt_gap_pct = 0;
+
   function new(string name, uvm_component parent);
     super.new(name, parent);
   endfunction
@@ -26,6 +34,9 @@ class floonoc_smoke_test extends uvm_test;
   virtual function void build_phase(uvm_phase phase);
     super.build_phase(phase);
     env = floonoc_router_env::type_id::create("env", this);
+    void'($value$plusargs("max_pkt_len=%d", max_pkt_len));
+    void'($value$plusargs("pkt_gap_pct=%d", pkt_gap_pct));
+    if (max_pkt_len < 1) max_pkt_len = 1;
   endfunction
 
   // The stimulus. Derived tests override only this; watchdogs, drain and the
@@ -34,6 +45,8 @@ class floonoc_smoke_test extends uvm_test;
     floonoc_smoke_seq seq;
     bit derive = (exp_matched < 0);
     seq = floonoc_smoke_seq::type_id::create("seq");
+    seq.max_pkt_len = max_pkt_len;
+    seq.pkt_gap_pct = pkt_gap_pct;
     seq.start(env.vsqr);
     // exp_matched below follows n_sent, so a sequence that silently sends
     // fewer flits would still pass. Floor it from the configuration: every
@@ -41,6 +54,10 @@ class floonoc_smoke_test extends uvm_test;
     begin
       int unsigned floor_n = $size(floonoc_smoke_seq::DirectedFlits) + seq.num_random
                              + 2 * seq.num_concurrent;
+      if (seq.n_pkts_sent < floor_n || seq.n_sent < seq.n_pkts_sent) begin
+        `uvm_error("TEST", $sformatf("sequence sent %0d packets / %0d flits, expected at least %0d packets",
+                                     seq.n_pkts_sent, seq.n_sent, floor_n))
+      end
       if (seq.n_sent < floor_n) begin
         `uvm_error("TEST", $sformatf("sequence sent %0d flits, expected at least %0d",
                                      seq.n_sent, floor_n))
@@ -49,6 +66,9 @@ class floonoc_smoke_test extends uvm_test;
     // Every flit the sequence handed to a driver must match: a silently
     // dropped flit fails the test. (report_phase also fails on n_matched==0.)
     if (derive) exp_matched = int'(seq.n_sent);
+    // Wire-derived packet count (scoreboard, from hdr.last) must equal what the
+    // sequence sent; checked once the drain is done in check_phase.
+    exp_packets = int'(seq.n_pkts_sent);
   endtask
 
   virtual task run_phase(uvm_phase phase);
@@ -95,6 +115,14 @@ class floonoc_smoke_test extends uvm_test;
 
     phase.drop_objection(this, "smoke sequence drained");
   endtask
+
+  virtual function void check_phase(uvm_phase phase);
+    super.check_phase(phase);
+    if (exp_packets >= 0 && int'(env.sb.n_packets) != exp_packets) begin
+      `uvm_error("TEST", $sformatf("scoreboard saw %0d packets on the wire, the sequence sent %0d",
+                                   env.sb.n_packets, exp_packets))
+    end
+  endfunction
 
   virtual function void report_phase(uvm_phase phase);
     uvm_report_server svr = uvm_report_server::get_server();

@@ -17,11 +17,14 @@ package floonoc_router_tb_pkg;
   `include "floonoc_smoke_seq.sv"
   `include "floonoc_scoreboard.sv"
   `include "floonoc_cov.sv"
+  `include "floonoc_pkt_cov.sv"
   `include "floonoc_router_env_cfg.sv"
   `include "floonoc_router_env.sv"
   `include "floonoc_smoke_test.sv"
   `include "floonoc_negative_tests.sv"
   `include "floonoc_trace_test.sv"
   `include "floonoc_router_ladder_tests.sv"
+  `include "floonoc_router_packet_tests.sv"
+  `include "floonoc_negative_tests_packets.sv"
 
 endpackage : floonoc_router_tb_pkg

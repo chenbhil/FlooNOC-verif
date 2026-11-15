@@ -53,7 +53,11 @@ case "$ladder" in
       floonoc_rung4_parallel_test \
       floonoc_rung5_contention_test \
       "floonoc_rung6_passive_port_test:+eject_stub" \
-      floonoc_smoke_test
+      floonoc_smoke_test \
+      floonoc_rung7_two_flit_test \
+      floonoc_rung8_gap_lock_test \
+      floonoc_rung9_contend_test \
+      floonoc_rung10_lying_body_test
     make run-negative
     ;;
   mesh)
