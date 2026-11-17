@@ -365,6 +365,22 @@ Notes on the table:
   replayed into the group on build, so the `len == 1` bins are not undercounted. Mixed runs are unchanged (81.8%, 54/70).
 - `pkt_cg` and the functional totals are not comparable with each other: `make cov` pools every covergroup.
 
+### Union coverage (`make cov-all`, `make cov-all-mesh`)
+
+`make cov` / `make cov-mesh` report the LAST run only. `make cov-all` (router, needs `make build`) and `make cov-all-mesh` (size from
+`MESH_X`/`MESH_Y`, needs `make build-mesh`) run a fixed set into their own files under `logs/cov_all/<bench>/` and merge them with
+`verilator_coverage`: the ladder rungs plus three mixed multi-flit smoke runs (`+max_pkt_len=4 +pkt_gap_pct=20`, seeds 1 to 3; `SEEDS="..."`
+overrides). The last-run files (`logs/coverage.dat`, `logs/coverage_mesh*.dat`) are not written, so one run can still be compared with the union.
+The file set is rebuilt each time, the first failing run stops the script, and the previous headline is kept as `headline.prev.txt` and diffed.
+(The mesh smoke run log `logs/run_mesh*.log` is overwritten by the cov-all runs, as by any `run-mesh`.)
+
+| Bench | Runs | Functional (covergroups) | Assertion covers | DUT line |
+|---|---|---|---|---|
+| Router | 15 | 81.4% (57/70) | 4/4 = 100% | 48.9% (44/90) |
+| Mesh 2x2 | 16 | 82.5% (52/63) | 5/5 = 100% | 48.9% (44/90) |
+
+Measured 2026-11-17, Verilator 5.052. Both unions hit every assertion cover, including the two lock covers that the default run cannot reach.
+
 ## UVM features proven in this setup
 
 | Feature | Status | Where |

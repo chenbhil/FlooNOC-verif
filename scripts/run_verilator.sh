@@ -297,7 +297,8 @@ case "${1:-}" in
     TESTNAME="${2:?usage: run-test <testname> [+plusargs]}"
     shift 2
     RUN_LOG="logs/run_$TESTNAME.log"
-    export COV_FILE="logs/coverage_$TESTNAME.dat"
+    # COV_FILE may be preset by the caller (scripts/cov_all.sh keeps its own set of files)
+    export COV_FILE="${COV_FILE:-logs/coverage_$TESTNAME.dat}"
     if do_sim fst "$TESTNAME" "$RUN_LOG" "$@"; then :; else
       echo "[verilator] run-test FAILED (simulator exit $?, log: $RUN_LOG)" >&2
       exit 1

@@ -156,6 +156,17 @@ cov:
 	@verilator_coverage --annotate logs/coverage_report logs/coverage.dat > /dev/null
 	@echo "[cov] split summary: logs/coverage_summary.log; annotated source: logs/coverage_report/"
 
+# Union coverage over a fixed regression set (ladder rungs + mixed multi-flit
+# seeds), merged with verilator_coverage. Runs into its own files under
+# logs/cov_all/, so `make cov` / `make cov-mesh` (the LAST run) are untouched.
+# Needs `make build` first. SEEDS="1 2 3" sets the mixed-run seeds.
+cov-all:
+	./scripts/cov_all.sh router
+
+# Mesh flavour; size from MESH_X/MESH_Y (needs `make build-mesh` at that size).
+cov-all-mesh:
+	./scripts/cov_all.sh mesh
+
 clean:
 	rm -rf build waves/*.fst waves/*.vcd
 	@echo "[clean] removed build outputs (logs/ kept as evidence)"
