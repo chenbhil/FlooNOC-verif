@@ -35,18 +35,23 @@ class floonoc_mesh_cov extends uvm_subscriber #(floonoc_flit_item);
       bins free    = {0};
     }
 
-    // The src == dst diagonal is unreachable by construction (c_legal_route),
-    // so N of the N^2 cross bins can never be hit and this cross tops out at
-    // (N^2-N)/N^2 — 75% on a 2x2 mesh. It SHOULD carry
+    // The src == dst diagonal is unreachable by construction (c_legal_route):
+    // N of the N^2 cross bins can never be hit, so without an ignore the cross
+    // tops out at (N^2-N)/N^2 (75% on a 2x2 mesh).
     //   ignore_bins loopback = x_src_dst with (cp_src_router == cp_dst_router);
-    // but Verilator 5.052 cannot parse a `with` clause on a cross:
-    //   %Error: syntax error, unexpected with-then-(, expecting '('
-    // Hand-enumerating binsof/intersect per router instead would hardcode the
-    // mesh size, which is exactly the genericity this file is built to keep,
-    // so the unreachable bins are left in and documented rather than papered
-    // over — see docs/uvm_coverage.md. Read the cross number against a 75%
-    // ceiling on a 2x2 mesh, not 100%.
+    // removes them and does not depend on the mesh size. Verilator 5.052 cannot
+    // use it: the `with` clause is a syntax error ("unexpected with-then-(") and
+    // the binsof/intersect alternative parses but is ignored (COVERIGN, no
+    // effect; roadmap items FC-024..FC-026). So Verilator (which predefines
+    // VERILATOR) keeps the bare cross and its documented 75% ceiling, and any
+    // other simulator gets the ignore. See docs/uvm_coverage.md.
+`ifdef VERILATOR
     x_src_dst : cross cp_src_router, cp_dst_router;
+`else
+    x_src_dst : cross cp_src_router, cp_dst_router {
+      ignore_bins loopback = x_src_dst with (cp_src_router == cp_dst_router);
+    }
+`endif
   endgroup
 
   function new(string name, uvm_component parent);

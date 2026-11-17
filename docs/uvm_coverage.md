@@ -106,8 +106,20 @@ but **Verilator 5.052 cannot parse a `with` clause on a cross**:
 
 The alternative — hand-enumerating `binsof`/`intersect` per router — would
 hardcode the mesh size, which is exactly the genericity the file is built to
-keep. So the unreachable bins are left in and documented here instead. The
-covergroup carries the same note at the point of use.
+keep, and Verilator 5.052 does not honour it anyway: it parses but is ignored
+(`COVERIGN`, no effect on the score; Verilator covergroup roadmap items
+FC-024 to FC-026). So the `with` form is selected by simulator in
+`floonoc_mesh_cov.sv`:
+
+- `ifdef VERILATOR`: the bare cross. The 75% ceiling (and the numbers below)
+  apply, and this is what every Verilator figure in these docs uses.
+- any other simulator: the cross carries
+  `ignore_bins loopback = x_src_dst with (cp_src_router == cp_dst_router);`.
+  Checked on xezim 0.11.4 (git 0f4d2fcf, not the latest upstream): the 2x2
+  smoke `flit_cg` reads 100.0% with the ignore and 95.0% with the bare cross
+  (`-D VERILATOR` forces the bare form), test still 30/30. A 4x4 repro of the
+  construct gives the same result on xezim (91.7% to 100%) and, on Verilator,
+  a syntax error for `with` and no effect for `intersect`.
 
 Measured on the 30-flit smoke run (15 directed + 15 random), `make cov-mesh`:
 
