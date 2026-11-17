@@ -342,8 +342,8 @@ The mesh cov targets do not run the simulation: they report the coverage file of
 | Measure | Router default | Router mixed | Mesh 2x2 default | Mesh 2x2 mixed | Mesh 5x5 default |
 |---|---|---|---|---|---|
 | Functional, `flit_cg` (headline) | 73.0% (52 flits) | 73.0% (129 flits) | 85.7% (30 flits) | 85.7% (70 flits) | 22.9% (102 flits) |
-| Functional, pooled covergroups (`make cov`) | 57.1% (40/70) | 77.1% (54/70) | 88.9% (32/36) | 87.0% (47/54) | 31.0% (237/765) |
-| Packet covergroup, `pkt_cg` | 39.4% (52 pkts, single flit) | 81.8% (51 pkts, 39 multi) | n/a (single flit) | 83.3% (30 pkts, 20 multi) | n/a |
+| Functional, pooled covergroups (`make cov`) | 73.0% (27/37) | 77.1% (54/70) | 88.9% (32/36) | 87.0% (47/54) | 31.0% (237/765) |
+| Packet covergroup, `pkt_cg` | n/a (not instantiated, 52 single-flit pkts) | 81.8% (51 pkts, 39 multi) | n/a (single flit) | 83.3% (30 pkts, 20 multi) | n/a |
 | Assertion covers (`make cov`) | 3/4 = 75% | 4/4 = 100% | 3/5 = 60% | 4/5 = 80% | 3/5 = 60% |
 | Lock cover hits | `C_LOCK_STALL` 0 | `C_LOCK_STALL` 9 | `C_BLOCKED_BY_OPEN_PACKET` 0 | 1 | 0 |
 | DUT line coverage (`make cov`) | 48.9% (44/90) | 48.9% (44/90) | 48.9% (44/90) | 48.9% (44/90) | not reported in this round |
@@ -359,6 +359,10 @@ Notes on the table:
   real witnesses (8 hits at both sizes in rung 11).
 - Measured on the 5x5 default hotspot ring + fill run (`logs/coverage_mesh_5x5_floonoc_mesh_hotspot_test.dat`): the assertion covers read 4/5 (80%). The one at 0 is `C_BLOCKED_BY_OPEN_PACKET`, the lock cover.
 - The 5x5 mixed smoke runs were not put through `make cov-mesh`; the 5x5 mixed numbers are the run-log numbers above.
+- The router `pkt_cg` is built lazily, on the first packet longer than one flit (`tb/coverage/floonoc_pkt_cov.sv`), the same effect as the mesh's
+  `cfg.max_pkt_len > 1` gate. A default single-flit run therefore no longer carries its 13 unreachable bins: the router default pooled figure
+  moved from 57.1% (40/70) to 73.0% (27/37), now equal to `flit_cg`, and its log line reads "pkt_cg not instantiated". Earlier single-flit packets are
+  replayed into the group on build, so the `len == 1` bins are not undercounted. Mixed runs are unchanged (81.8%, 54/70).
 - `pkt_cg` and the functional totals are not comparable with each other: `make cov` pools every covergroup.
 
 ## UVM features proven in this setup
