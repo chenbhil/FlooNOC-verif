@@ -1,8 +1,14 @@
 # Known Issues
 
-## KI-1 — Verilator 5.050 fstcpp FST writer: intermittent crash at exit (upstream tool bug)
+## KI-1 — Verilator 5.050 fstcpp FST writer: intermittent crash at exit (upstream tool bug) — FIXED on 5.052
 
-**Status on 5.052 (2026-09-09):** did not reproduce in 3/3 `make waves`
+**Status on 5.052 (2026-12-08): fixed.** 40/40 raw FST-traced router smoke runs
+(`run +trace`, seeds 1-40, no retry) exited clean with a non-empty FST and
+TEST PASSED. With the 3/3 below that is 43/43; at the old ~23% rate
+p(43 clean) ≈ 0.77^43 ≈ 1e-5. The `make waves` retry and `make waves-vcd` stay
+as cheap insurance.
+
+**Earlier status on 5.052 (2026-09-09):** did not reproduce in 3/3 `make waves`
 attempts after the version bump from 5.050. Too small a sample to call it
 fixed — the original measured rate was ~23% per attempt, so 3/3 clean is not
 yet statistically distinguishing "fixed" from "still ~23% and we got

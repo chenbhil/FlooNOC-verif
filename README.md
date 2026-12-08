@@ -8,7 +8,9 @@ RTL + toolchain + methodology stack end-to-end on the smallest meaningful
 DUT — it does not verify the whole NoC.
 
 **Status: PASSING** — both the single-router bench and the 2x2 mesh bench;
-see `docs/compatibility.md` for the full report.
+see `docs/compatibility.md` for the full report. The same unit, router and mesh
+ladders (53 runs, negatives included) also pass on the 4-state
+[xezim](https://github.com/aionhw/xezim) simulator (0.11.7).
 
 ## Architecture overview
 
@@ -60,6 +62,7 @@ make ladder-router # 12 router rungs (+ run-negative), stop at first failure
 make waves         # FST tracing -> waves/tb_top.fst (auto-retry, KI-1)
 make waves-vcd     # deterministic VCD fallback -> waves/tb_top.vcd
 make cov           # coverage report split into FUNCTIONAL / ASSERTION / CODE
+make cov-all       # union coverage over the ladder rungs + mixed seeds (cov-all-mesh too)
 make doctor        # print tool/pin/DUT status
 make clean         # remove build outputs (keeps logs/)
 ```
@@ -174,20 +177,24 @@ Bender.lock       tracked HDL dependency lockfile (source of truth)
 config/           verilator.f, documented waivers, coverage scope, DUT config, filelist whitelist
 rtl_or_vendor/    floonoc/ — pinned upstream checkout (never edited)
 tb/               top/ interfaces/ pkg/ tests/ sequences/ agents/ env/ coverage/ assertions/
-scripts/          setup_deps.sh, bender_sources.sh, run_verilator.sh
+scripts/          setup_deps.sh, bender_sources.sh, run_verilator.sh, run_ladder.sh, cov_all.sh, trace_gate.sh
 docs/             dut_scope, assumptions, verification_plan, uvm_coverage, waiver_register, compatibility, known_issues
 build/ logs/ waves/   generated (gitignored)
 ```
 
 ## Known limitations
 
-- FST writing crashed intermittently at exit on Verilator 5.050 due to a
-  fstcpp writer bug (`docs/known_issues.md` KI-1, upstream issue draft in
-  `docs/verilator_fst_issue.md`); on 5.052 it has not reproduced in a small
-  retest (3/3 clean), but that is too few runs to call it fixed given how
-  intermittent it was. `make waves` still retries automatically and
-  `make waves-vcd` remains a deterministic fallback — prefer it where CI
-  must not depend on retries.
+Full list with evidence: `docs/known_issues.md` (KI-n below).
+
+- The intermittent FST-writer crash at exit on Verilator 5.050 (KI-1) has not
+  reproduced on 5.052 in 43/43 traced runs, so it is treated as fixed.
+  `make waves` keeps its retry and `make waves-vcd` stays as a fallback.
+- Verilator is 2-state (and the bench builds with `--x-initial 0 --x-assign 0`),
+  so it can hide X-propagation bugs, in the bench as well as the DUT. A 4-state
+  simulator found one such bench bug in the mesh rung1 test (now fixed).
+- Verilator blind spots: per-bit drivenness through the mesh generate wiring is
+  not tracked (KI-7), and a `--timing` NBA ordering bug (KI-11) needed a bench
+  workaround.
 - UVM runs with its DPI-C regex and command-line helpers
   (`tb/dpi/uvm_dpi_nohdl.cc`); only the HDL backdoor is off
   (`UVM_HDL_NO_DPI`, KI-2).
