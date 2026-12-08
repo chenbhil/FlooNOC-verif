@@ -76,6 +76,9 @@ class floonoc_mesh_rung1_item_test extends floonoc_mesh_rung_base;
     d = floonoc_mesh_flit_item::type_id::create("d");
     d.src_router = NumRouters - 1;
     d.dst_router = 0;
+    // Never randomized, so payload (logic) is still X on a 4-state simulator and
+    // X == X makes same_flit() fail below. Verilator is 2-state and hides this.
+    d.payload    = payload_t'(64'hA5A5_0000_0000_0001);
     d.prepare();
     d.prepare();
     check(d.src_id == router_id(NumRouters - 1) && d.dst_id == router_id(0) && d.in_port == NumRouters - 1,
